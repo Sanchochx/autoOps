@@ -25,10 +25,12 @@ RUN pip uninstall -y pip setuptools wheel
 # ── Stage 2: minimal runtime ─────────────────────────────────────
 FROM python:3.11-slim AS runtime
 
-# Pulls in the Debian zlib1g security fix (CVE-2026-76844, CVE-2026-85091) until the python:3.11-slim base
-# ships it. Remove this step once the base already includes zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1 or later.
+# Pulls in Debian security fixes (trixie-security) until the python:3.11-slim base ships them:
+#   zlib1g   CVE-2026-76844, CVE-2026-85091  fixed in 1:1.3.dfsg+really1.3.1-1+deb13u1
+#   libzstd1 CVE-2026-124851                 fixed in 1.5.7+dfsg-1+deb13u1
+# Remove a package from this step once the base already includes its fixed version or later.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade zlib1g \
+    && apt-get install -y --no-install-recommends --only-upgrade zlib1g libzstd1 \
     && rm -rf /var/lib/apt/lists/*
 
 # The base image also ships pip and setuptools (which vendors jaraco.context and wheel: CVE-2026-23949,
