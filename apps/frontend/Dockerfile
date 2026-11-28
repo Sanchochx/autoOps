@@ -31,9 +31,12 @@ RUN npm run build
 # ── Stage 2: runtime ────────────────────────────────────────────
 FROM nginx:alpine AS runtime
 
-# Patch libxslt (CVE-2026-87636, CVE-2026-9947; fixed in 1.1.43-r4) until the nginx:alpine base ships it.
-# Remove this line once the `images` Trivy scan stays green without it.
-RUN apk upgrade --no-cache libxslt
+# Patch packages until the nginx:alpine base (alpine 3.24) ships the fixes:
+#   libxslt CVE-2026-87636, CVE-2026-9947                                          fixed in 1.1.43-r4
+#   libxml2 CVE-2026-86138, CVE-2026-86139, CVE-2026-86140, CVE-2026-86142,
+#           CVE-2026-86143 (fixed in 2.13.9-r4) and CVE-2026-11979                 fixed in 2.13.9-r5
+# Remove a package from this line once the `images` Trivy scan stays green without it.
+RUN apk upgrade --no-cache libxslt libxml2
 
 # Full Nginx configuration (replaces the default one, which requires root).
 # --chmod: COPY keeps the source mode, and the unprivileged `nginx` user must be able to read it
