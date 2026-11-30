@@ -3,8 +3,8 @@
 One EC2 instance in a minimal VPC to show AutoOps over HTTPS for a few hours and destroy it. Decisions, cost and
 acceptance criteria: [US-AWS-001](../../.claude/context/user_stories/epic_17_aws_demo/US-AWS-001_terraform_demo.md).
 
-> **Do not run `terraform apply` yet.** The automatic termination is tested on a local VM but not on AWS, and the `.env`
-> script and the deployment guide are still to come (AC-4, AC-6). The first `apply` uses `-var auto_terminate_hours=1` and is
+> **Do not run `terraform apply` yet.** The automatic termination is tested on a local VM but not on AWS, and the
+> deployment guide is still to come (AC-6). The first `apply` uses `-var auto_terminate_hours=1` and is
 > watched in the console until the instance is `terminated`.
 
 ## Checks without an AWS account
@@ -34,6 +34,15 @@ Then it installs Docker and clones the repository at `image_tag`. It does not st
 
 Checks, on the instance: `systemctl status autoops-terminate.timer` (its description shows the deadline) and
 `cat /usr/local/sbin/autoops-terminate`. Locally: `scripts/ci/test_first_boot.sh`.
+
+## `.env` on the instance
+
+`sudo /opt/autoops/scripts/ops/init_demo_env.sh` asks for the domain, the Let's Encrypt e-mail and the OpenAI key (not shown),
+generates the other secrets and writes `/opt/autoops/.env` (root, 0600). It never overwrites an existing one and ends with
+`validate_env.sh`. Use an OpenAI key of its own with a spending limit, and revoke it when the demo is over. Certificates come
+from the Let's Encrypt **staging** server (browsers do not trust them) until `ACME_CA_SERVER` is emptied.
+
+Keep the demo to about 10 tickets being analysed at once: each one holds a database connection and the pool has 15.
 
 ## IAM user for Terraform
 
