@@ -83,3 +83,14 @@ variable "auto_terminate_hours" {
     error_message = "auto_terminate_hours must be a whole number between 1 and 12."
   }
 }
+
+variable "repository_url" {
+  description = "Public repository cloned on the instance."
+  type        = string
+  default     = "https://github.com/Sanchochx/autoOps.git"
+
+  validation {
+    condition     = can(regex("^https://[A-Za-z0-9._/-]+$", var.repository_url))
+    error_message = "repository_url must be a plain https:// URL without credentials."
+  }
+}

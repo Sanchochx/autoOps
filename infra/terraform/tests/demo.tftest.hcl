@@ -96,6 +96,27 @@ run "instance_hardening" {
   }
 }
 
+run "first_boot_is_the_user_data" {
+  command = plan
+
+  assert {
+    condition = (
+      startswith(aws_instance.demo.user_data, "#!/usr/bin/env bash\nexport AUTO_TERMINATE_HOURS='4'\n") &&
+      strcontains(aws_instance.demo.user_data, "export IMAGE_TAG='0123456789abcdef0123456789abcdef01234567'\n") &&
+      endswith(aws_instance.demo.user_data, file("first_boot.sh"))
+    )
+    error_message = "User data must export the deadline and the commit and then run first_boot.sh."
+  }
+  assert {
+    condition     = length(aws_instance.demo.user_data) <= 16384
+    error_message = "User data is limited to 16 KiB."
+  }
+  assert {
+    condition     = aws_instance.demo.user_data_replace_on_change
+    error_message = "A change of user data must create a new instance, with a new deadline."
+  }
+}
+
 # The operator's policy (iam-policy.json) must allow exactly what the code asks for. `one` fails if a statement is missing.
 run "iam_policy_matches_the_code" {
   command = plan
@@ -198,6 +219,18 @@ run "rejects_file_that_is_not_a_public_key" {
   command         = plan
   expect_failures = [var.ssh_public_key_path]
   variables { ssh_public_key_path = "versions.tf" }
+}
+
+run "rejects_repository_with_quotes" {
+  command         = plan
+  expect_failures = [var.repository_url]
+  variables { repository_url = "https://example.com/x'; reboot; '" }
+}
+
+run "rejects_repository_with_credentials" {
+  command         = plan
+  expect_failures = [var.repository_url]
+  variables { repository_url = "https://user:token@example.com/x.git" }
 }
 
 run "rejects_large_volume" {

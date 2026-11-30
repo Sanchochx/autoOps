@@ -3,8 +3,9 @@
 One EC2 instance in a minimal VPC to show AutoOps over HTTPS for a few hours and destroy it. Decisions, cost and
 acceptance criteria: [US-AWS-001](../../.claude/context/user_stories/epic_17_aws_demo/US-AWS-001_terraform_demo.md).
 
-> **Do not run `terraform apply` yet.** The automatic termination (AC-3) is not implemented: an instance created now
-> would run, and bill, until someone destroys it. The deployment guide is written in AC-6.
+> **Do not run `terraform apply` yet.** The automatic termination is tested on a local VM but not on AWS, and the `.env`
+> script and the deployment guide are still to come (AC-4, AC-6). The first `apply` uses `-var auto_terminate_hours=1` and is
+> watched in the console until the instance is `terminated`.
 
 ## Checks without an AWS account
 
@@ -15,6 +16,24 @@ terraform fmt -check -recursive && terraform validate && terraform test   # mock
 ```
 
 `terraform plan` does need credentials (it looks up the AMI and the availability zones).
+
+## First boot and automatic termination
+
+[`first_boot.sh`](first_boot.sh) is the user data of the instance. Its first action is to arm `autoops-terminate.timer`, which
+runs `/usr/local/sbin/autoops-terminate` every minute: past the deadline (`auto_terminate_hours` after first boot, absolute)
+or past that uptime, it powers off, and a power-off **terminates** the instance, deletes its volume and releases its IP.
+Then it installs Docker and clones the repository at `image_tag`. It does not start the stack.
+
+- A reboot does not extend the deadline. Shutting down can take up to 90 s more if a container does not stop.
+- Any `poweroff` terminates the instance and its data, not only this one. A `reboot` does not.
+- If the timer cannot be armed the host powers off at once: an instance that terminates by itself in the first minute
+  means that (Actions → Monitor and troubleshoot → Get system log, in the console).
+- If a later step fails, the deadline stays armed. See `cloud-init status --long` and `/var/log/cloud-init-output.log`.
+- It cannot act if cloud-init never runs or the kernel hangs: check the console when you finish.
+- The network pieces and the key pair remain (they are not billed): `terraform destroy` removes them.
+
+Checks, on the instance: `systemctl status autoops-terminate.timer` (its description shows the deadline) and
+`cat /usr/local/sbin/autoops-terminate`. Locally: `scripts/ci/test_first_boot.sh`.
 
 ## IAM user for Terraform
 

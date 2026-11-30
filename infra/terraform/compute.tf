@@ -19,6 +19,18 @@ resource "aws_instance" "demo" {
   key_name                    = aws_key_pair.operator.key_name
   associate_public_ip_address = true
 
+  # No secrets: user data is readable in the state and from the instance metadata. The three values are validated or
+  # quoted, so they cannot inject anything into the script.
+  user_data = join("\n", [
+    "#!/usr/bin/env bash",
+    "export AUTO_TERMINATE_HOURS='${var.auto_terminate_hours}'",
+    "export REPOSITORY_URL='${var.repository_url}'",
+    "export IMAGE_TAG='${var.image_tag}'",
+    file("${path.module}/first_boot.sh"),
+  ])
+  # A new commit or deadline means a new instance: changing user data in place would stop and start it.
+  user_data_replace_on_change = true
+
   # A shutdown from inside the instance deletes it with its disk and releases the public IPv4: a stopped instance
   # would keep billing the volume.
   instance_initiated_shutdown_behavior = "terminate"
