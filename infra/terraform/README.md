@@ -3,9 +3,533 @@
 One EC2 instance in a minimal VPC to show AutoOps over HTTPS for a few hours and destroy it. Decisions, cost and
 acceptance criteria: [US-AWS-001](../../.claude/context/user_stories/epic_17_aws_demo/US-AWS-001_terraform_demo.md).
 
-> **Do not run `terraform apply` yet.** The automatic termination is tested on a local VM but not on AWS, and the
-> deployment guide is still to come (AC-6). The first `apply` uses `-var auto_terminate_hours=1` and is
-> watched in the console until the instance is `terminated`.
+> **This guide has not been run on AWS yet.** Expected results come from the code, the local VM tests and the AWS
+> documentation. **No `terraform apply` until it has been reviewed.** Each **Gate** must pass before the next phase; if one
+> does not, stop and go to [phase 10](#10-destroy-and-check-that-nothing-is-left).
+
+| Phase | What | Bills |
+|---|---|---|
+| [0](#0-before-you-start) | Tools and the commit to deploy | no |
+| [1](#1-aws-account-root-console) | Account, MFA, budget alert | no |
+| [2](#2-iam-policies-and-users-root-console) | IAM policies and the two users | no |
+| [3](#3-credentials-and-limits) | `aws configure`, limits checked with `--dry-run` | no |
+| [4](#4-real-plan) | Real `terraform plan` | no |
+| [5](#5-one-hour-rehearsal) | First `apply` with `auto_terminate_hours = 1`, watched until `terminated` | about USD 0.03 |
+| [6](#6-demo-apply) | `apply` of the demo (4 hours) | about USD 0.03/h |
+| [7](#7-duckdns-env-and-first-start) | DuckDNS, `.env`, start with staging certificates | OpenAI |
+| [8](#8-production-certificate-and-checks) | Trusted certificate and checks | OpenAI |
+| [9](#9-screenshots) | Screenshots | no |
+| [10](#10-destroy-and-check-that-nothing-is-left) | `terraform destroy` and leftovers | ends |
+
+Reserve 2 hours for phases 4 and 5 and, another day if you like, 4 for phases 6 to 10. Do not leave an instance running
+unattended until phase 5 has passed.
+
+**What never goes into the repository, a commit, an issue or a PR:** access keys, the OpenAI key, passwords, `.env`, your
+e-mail, the host name of the demo, your IP, the AWS account ID, the Terraform state, plans and `terraform.tfvars` (git ignores
+those three). Commands that need the host name ask for it, so it stays out of the shell history.
+
+## 0. Before you start
+
+On your machine, in **bash**: Terraform 1.11 or later, AWS CLI v2, `git`, `curl`, `jq`, `dig`, `openssl`, and an ed25519 SSH key at
+`~/.ssh/id_ed25519.pub` (`ssh_public_key_path` changes it). On Fedora: `sudo dnf install awscli2 jq bind-utils openssl`.
+
+Also needed: a card for the AWS account, an authenticator app, a DuckDNS account and an OpenAI account.
+
+**The commit to deploy** must be on `main`, contain this story and have its images published:
+
+```bash
+git switch main && git pull --ff-only
+git status --short                                   # must print nothing
+IMAGE_TAG="$(git rev-parse HEAD)"
+git cat-file -e "${IMAGE_TAG}:scripts/ops/init_demo_env.sh" && echo "ok   the commit contains the story"
+for service in api-gateway frontend mcp-logs traefik; do
+  token="$(curl -fsS "https://ghcr.io/token?scope=repository:sanchochx/autoops/${service}:pull" | jq -r .token)"
+  curl -s -o /dev/null -w "${service} %{http_code}\n" -I -H "Authorization: Bearer ${token}" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json' \
+    "https://ghcr.io/v2/sanchochx/autoops/${service}/manifests/${IMAGE_TAG}"
+done
+```
+
+**Gate 0:** the working tree is clean and the four images answer `200` (anonymously, as the instance will pull them).
+
+## 1. AWS account (root, console)
+
+1. Create the account at <https://aws.amazon.com/free/> and choose the **free plan**. It lasts 6 months or until the credits run
+   out; `t3.small` is among its instance types ([AWS documentation](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html),
+   checked 2026-11-30). **Do not upgrade to the paid plan.** Not verified: that the credits cover the public IPv4 address.
+2. Account name → Security credentials: turn on **MFA** for root and check that root has **no access keys**.
+3. Sign out and in again: it must ask for the MFA code. Keep the recovery options of the e-mail and the phone up to date.
+4. Billing and Cost Management → Budgets → Create budget → Customize → Cost budget: monthly, fixed, **USD 5**.
+   - Under the advanced options **exclude credits and refunds**; otherwise the credits hide the spending and nothing is sent.
+   - Two alerts on **actual** cost, at 20 % and at 80 %, to your e-mail. Confirm the address if AWS asks you to. Forecast alerts are
+     no use here: they need about five weeks of history.
+5. Account name → Account → IAM user and role access to Billing information: **activate IAM access**, so the read-only user of phase 2 can
+   see the costs. Only root can do it, and by itself it grants nothing.
+6. Check the starting point: Billing → Credits shows the balance and its expiry date. Write both down, outside the repository.
+
+A budget **warns, it does not stop anything**, and its data is updated up to three times a day, 8 to 12 hours apart. The brake is
+the automatic termination, and phase 5 proves it.
+
+Three identities, each with one job:
+
+| Identity | Job | Access |
+|---|---|---|
+| root | Phases 1 and 2, correcting a policy, removing the users at the end, and **emergencies** (the state is lost, the CLI does not work and something is billing) | Console with MFA, no keys |
+| `autoops-demo` | Terraform and the CLI | One access key, no console |
+| `autoops-demo-viewer` | Looking at the console and the costs in phases 5 to 10 | Console with MFA, read-only, no keys |
+
+**Gate 1:** root has MFA and no keys, the budget with its two alerts is listed, and IAM access to billing is active.
+
+## 2. IAM policies and users (root, console)
+
+### 2.1 User for Terraform
+
+1. IAM → Policies → Create policy → JSON: paste [`iam-policy.json`](iam-policy.json). Name: `autoops-demo-terraform`. It has to be a
+   customer managed policy; it is too long for an inline one. What it allows: [reference](#what-the-policy-allows).
+2. IAM → Users → Create user `autoops-demo`, **without** console access. Attach only `autoops-demo-terraform`.
+
+### 2.2 Read-only user for the console
+
+1. IAM → Policies → Create policy → JSON, name `autoops-demo-viewer`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "LookAtEc2InEveryRegion",
+         "Effect": "Allow",
+         "Action": ["ec2:Describe*", "ec2:GetConsoleOutput"],
+         "Resource": "*"
+       },
+       {
+         "Sid": "NothingWithoutMfa",
+         "Effect": "Deny",
+         "Action": "*",
+         "Resource": "*",
+         "Condition": { "BoolIfExists": { "aws:MultiFactorAuthPresent": "false" } }
+       }
+     ]
+   }
+   ```
+
+   No `ec2:Describe*` action writes (AWS Service Reference, 2026-11-30). It covers every region so that Global View can show that nothing
+   is left anywhere; `GetConsoleOutput` is the system log, where the SSH fingerprints are.
+2. IAM → Users → Create user `autoops-demo-viewer`, **with** console access and a long password of its own, kept in a password manager.
+   Attach `autoops-demo-viewer` and the AWS managed policy `AWSBillingReadOnlyAccess` (bills, credits, budgets and Cost Explorer;
+   no write actions in its version of 2026-11-20). No access keys.
+3. Same user → Security credentials → **Assign MFA device** → Authenticator app. Until it has one, the policy denies it everything.
+4. In a private window, sign in as `autoops-demo-viewer` with the account ID (do not write that URL in the repository). Check:
+   - it asks for the MFA code;
+   - EC2 → Instances opens in `us-east-1` (some panels may say that they are not authorized: that is expected);
+   - EC2 → Key pairs → Create key pair is **denied** (a key pair is free; if it is created, delete it and fix the policy);
+   - IAM → Users is denied, and Billing → Credits opens.
+
+### 2.3 Access key
+
+Back as root: user `autoops-demo` → Security credentials → Create access key → Command Line Interface. The secret is shown **once**: leave the
+page open, do not download the `.csv`, and go straight to phase 3. Then sign out of root: unless a policy has to be corrected, it is not needed again until 10.3.
+
+**Gate 2:** `autoops-demo` has exactly one policy, one access key and no console password; `autoops-demo-viewer` has two policies, MFA and no
+keys, and the checks of 2.2 gave the expected answers.
+
+## 3. Credentials and limits
+
+`aws configure` asks for the key, so it does not reach the shell history. It is stored in `~/.aws`, never in the repository.
+
+```bash
+aws configure --profile autoops-demo         # region us-east-1, output json
+stat -c '%a %n' ~/.aws/credentials           # 600
+```
+
+**In every terminal you use from here on:**
+
+```bash
+cd infra/terraform                           # from the root of the repository
+export AWS_PROFILE=autoops-demo AWS_REGION=us-east-1 AWS_PAGER=
+aws sts get-caller-identity                  # the ARN must end in user/autoops-demo, never in :root
+```
+
+Check the limits before using the key. `--dry-run` creates nothing: AWS answers `DryRunOperation` if the call would be allowed and
+`UnauthorizedOperation` if not. The launch checks need the default VPC that new accounts have.
+
+```bash
+AMI="$(aws ssm get-parameter --query Parameter.Value --output text \
+  --name /aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id)"
+
+launch() { # launch <instance type> <volume GiB> <tag value> <HttpTokens>
+  aws ec2 run-instances --dry-run --image-id "$AMI" --instance-type "$1" \
+    --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeType=gp3,VolumeSize=$2,Encrypted=true}" \
+    --tag-specifications "ResourceType=instance,Tags=[{Key=Project,Value=$3}]" \
+    --metadata-options "HttpTokens=$4"
+}
+launch t3.small 16 autoops-demo required     # DryRunOperation
+launch t3.large 16 autoops-demo required     # UnauthorizedOperation (instance type)
+launch t3.small 30 autoops-demo required     # UnauthorizedOperation (volume size)
+launch t3.small 16 other        required     # UnauthorizedOperation (tag)
+launch t3.small 16 autoops-demo optional     # UnauthorizedOperation (IMDSv1)
+
+AWS_REGION=us-west-2 launch t3.small 16 autoops-demo required   # UnauthorizedOperation (region); an AMI error proves nothing
+aws ec2 describe-vpcs --region us-west-2     # UnauthorizedOperation (region)
+aws iam list-users                           # AccessDenied
+aws s3 ls                                    # AccessDenied
+```
+
+**Gate 3:** every line gives the answer in its comment. One that is allowed and should not be means the policy is wrong: delete the
+access key and stop.
+
+## 4. Real plan
+
+`terraform.tfvars` (ignored by git) keeps the commit and the hours **the same in every run**: changing either of them replaces
+the instance. `admin_cidr` is not in it, because your IP changes; the helper looks it up each time. Do not copy
+`terraform.tfvars.example` over it.
+
+```bash
+cat >terraform.tfvars <<TFVARS
+image_tag            = "$(git rev-parse HEAD)"
+auto_terminate_hours = 1
+TFVARS
+
+# Paste this helper in every terminal. It only plans; applying is a separate command. The address can be passed: tf_plan 203.0.113.10
+tf_plan() {
+  local ip="${1:-$(curl -4fsS https://checkip.amazonaws.com)}"
+  terraform plan -out=demo.tfplan -var "admin_cidr=${ip}/32"
+}
+
+terraform init
+tf_plan
+```
+
+**Gate 4:** `Plan: 14 to add, 0 to change, 0 to destroy`, and reading it you see:
+
+- one `aws_instance`, `t3.small`, with `instance_initiated_shutdown_behavior = "terminate"`, `user_data_replace_on_change = true` and no
+  `iam_instance_profile` with a value;
+- port 22 open only to **your** IP with `/32`, 80 and 443 to `0.0.0.0/0`, and nothing else;
+- every resource that has tags with `Project = "autoops-demo"`; no NAT gateway, Elastic IP, load balancer or RDS.
+
+If an action is denied, add **only** that action with its reason, in the policy and in the story. A `plan` creates nothing.
+Nothing has been billed so far, so this is the natural place to stop and review.
+
+## 5. One-hour rehearsal
+
+The only purpose is to prove, with your account, that the instance terminates itself. **Do not create `.env` or start the stack**
+here. Set an alarm for 60 and for 75 minutes, and keep the laptop awake.
+
+### 5.1 Apply
+
+```bash
+grep auto_terminate_hours terraform.tfvars   # must say 1
+terraform apply demo.tfplan                  # applies exactly the plan you read
+INSTANCE="$(terraform output -raw instance_id)"
+IP="$(terraform output -raw public_ip)"
+VOLUME="$(aws ec2 describe-volumes --filters "Name=attachment.instance-id,Values=${INSTANCE}" \
+  --query 'Volumes[].VolumeId' --output text)"
+echo "$INSTANCE $IP $VOLUME"                 # write the three down (outside the repository)
+```
+
+In another terminal (with the variables of phase 3 and `INSTANCE=<id>`), leave this running until the end:
+
+```bash
+while :; do
+  state="$(aws ec2 describe-instances --instance-ids "$INSTANCE" \
+    --query 'Reservations[0].Instances[0].[State.Name,StateReason.Code]' --output text)" || state="(query failed)"
+  echo "$(date -u '+%H:%M:%S UTC')  ${state}"
+  [[ $state == terminated* ]] && break
+  sleep 30
+done
+```
+
+In the browser, as `autoops-demo-viewer`: EC2 → Instances, region **N. Virginia (us-east-1)**, filter `Project = autoops-demo`.
+
+### 5.2 Look inside
+
+```bash
+ssh "ubuntu@${IP}"
+```
+
+The first time, SSH shows the fingerprint of the host. Compare it with the one in the console: instance → Actions → Monitor and
+troubleshoot → Get system log, between `BEGIN` and `END SSH HOST KEY FINGERPRINTS` (it can take some minutes to appear). Do it again in
+phase 6, where you will type a secret on the host. On the instance:
+
+```bash
+cloud-init status --wait --long                                # status: done
+sudo grep first_boot: /var/log/cloud-init-output.log           # "automatic termination armed for ...", then "host ready at <commit>"
+systemctl status autoops-terminate.timer --no-pager            # active; its description shows the deadline in UTC
+date -u                                                        # the deadline must be about 1 h after the first boot
+sudo reboot                                                    # reboot, never poweroff: a power-off terminates the instance
+```
+
+Connect again after a minute: `systemctl status autoops-terminate.timer --no-pager` must show **the same deadline**.
+
+### 5.3 Change the SSH address (AC-2)
+
+On your machine. `203.0.113.10` is a documentation address, so this locks SSH until the second half:
+
+```bash
+tf_plan 203.0.113.10                                           # 0 to add, 1 to change, 0 to destroy
+terraform apply demo.tfplan
+ssh -o ConnectTimeout=8 "ubuntu@${IP}" true                    # must time out
+tf_plan                                                        # back to your IP: 1 to change, the instance is not touched
+terraform apply demo.tfplan
+ssh -o ConnectTimeout=8 "ubuntu@${IP}" true && echo "SSH is back"
+```
+
+If a plan says the instance **must be replaced**, do not apply it: check `image_tag` and `auto_terminate_hours` in `terraform.tfvars`.
+
+### 5.4 Wait until `terminated`
+
+Do not touch anything. Expected at the deadline (up to 60 s for the check plus 90 s for the shutdown): `shutting-down` and then
+`terminated`. The console must show `terminated` too. Then:
+
+```bash
+aws ec2 describe-instances --instance-ids "$INSTANCE" --output text \
+  --query 'Reservations[0].Instances[0].[State.Name,StateReason.Code,StateTransitionReason]'
+aws ec2 describe-volumes --volume-ids "$VOLUME"                # must fail with InvalidVolume.NotFound
+aws ec2 describe-addresses --query 'Addresses' --output text   # nothing
+```
+
+`Client.InstanceInitiatedShutdown` means the instance powered itself off, which is what is being proved. `Client.UserInitiatedShutdown`
+means somebody did it through the API: the rehearsal proves nothing and has to be repeated. The entry disappears after a while,
+so take the screenshot now.
+
+### 5.5 Remove the rest
+
+```bash
+terraform destroy -var "admin_cidr=203.0.113.10/32"            # asks for confirmation; the value is not used, but it is required
+```
+
+Then run [the leftovers check](#102-nothing-is-left).
+
+**Gate 5:** `terminated` by itself with `Client.InstanceInitiatedShutdown`, the volume gone, the same deadline after the reboot, the CIDR
+change applied in place, and no leftovers. **If it is not `terminated` 75 minutes after the `apply`:** run the `destroy` above at once, check
+the console, and do not go on to phase 6 until the cause is known.
+
+## 6. Demo apply
+
+Choose a moment with 4 free hours: the clock starts at first boot and **cannot be extended** (changing the hours replaces the instance, with its
+data and its IP). To have more time, put up to 12 here, before applying.
+
+```bash
+git status --short && git rev-parse HEAD && cat terraform.tfvars        # clean, and the same commit as image_tag
+sed -i 's/^auto_terminate_hours = .*/auto_terminate_hours = 4/' terraform.tfvars
+tf_plan                                      # the checks of gate 4: 14 to add, 0 to change, 0 to destroy
+terraform apply demo.tfplan
+INSTANCE="$(terraform output -raw instance_id)"
+IP="$(terraform output -raw public_ip)"
+ssh "ubuntu@${IP}" 'cloud-init status --wait --long; systemctl status autoops-terminate.timer --no-pager'
+```
+
+If SSH warns that the host key of that IP changed, AWS has reused an address: `ssh-keygen -R "$IP"` and check the fingerprint as in 5.2.
+
+**Gate 6:** `status: done`, and the timer is active with a deadline about 4 hours away. Set an alarm for 3 h 15 min.
+
+## 7. DuckDNS, `.env` and first start
+
+### 7.1 DuckDNS, before Traefik starts
+
+Sign in at <https://www.duckdns.org>, create the subdomain, put the `public_ip` in **current ip**, leave **ipv6 empty** and press *update ip*. The
+token is not used or stored anywhere. On your machine:
+
+```bash
+read -r -p "Host name of the demo: " DEMO_DOMAIN
+dig +short A "$DEMO_DOMAIN" @1.1.1.1         # must be the public IP
+dig +short AAAA "$DEMO_DOMAIN" @1.1.1.1      # must be empty: Let's Encrypt prefers IPv6 when there is one
+```
+
+**Gate 7a:** both answers are right. Starting Traefik earlier wastes failed validations (Let's Encrypt limits them per hour).
+
+### 7.2 OpenAI key
+
+1. Billing: a prepaid balance of at most **USD 5** with **auto-recharge off** (the set-up turns it on by default).
+2. A project only for the demo. Project settings → Limits → Spend → Edit spend limit: monthly limit **USD 5** and turn on **Enforce a hard
+   limit**. Without that switch the limit only monitors, and an alert never stops anything. An organization or project owner can do it.
+3. A key that belongs to that project. Check both settings on the screen before creating it, and look at the usage during the demo.
+
+What these limits are worth ([spend limits](https://developers.openai.com/api/docs/guides/spend-limits),
+[prepaid billing](https://help.openai.com/en/articles/8264644), checked 2026-11-30):
+
+- **Neither cut-off is instantaneous.** The project can go slightly over its limit, and a prepaid balance can end up negative; OpenAI gives
+  no figure for either. The negative balance is deducted from the next purchase.
+- **Without an enforced project limit, the real ceiling is the balance of the whole account**, shared with any other project and key: a larger
+  balance means a larger possible loss. With it, requests billed to the project fail with `429 project_spend_limit_exceeded`; when the
+  balance ends, with `credit_balance_exhausted`.
+- Not observed: either of the two cut-offs. The documentation states no minimum amount and no plan needed for the project limit; if your
+  account does not show the switch, the ceiling is the balance.
+
+### 7.3 `.env`
+
+```bash
+ssh "ubuntu@${IP}"
+sudo /opt/autoops/scripts/ops/init_demo_env.sh     # asks for the domain, the e-mail and the key (not shown)
+sudo stat -c '%a %U %n' /opt/autoops/.env          # 600 root
+```
+
+Do not print `.env` or copy it out of the host. `docker compose config` prints the secrets: use it only with `-q`.
+
+### 7.4 Start (staging certificate)
+
+```bash
+cd /opt/autoops
+sudo docker compose config -q && sudo docker compose pull
+sudo docker compose --profile tools run --rm migrate
+sudo docker compose up -d --no-build --wait
+sudo docker compose ps                             # five services, all healthy
+sudo /opt/autoops/scripts/ops/create_user.sh       # user: lowercase; password: at least 12 characters, typed twice
+```
+
+On your machine, the certificate (repeat for a minute if it says `TRAEFIK DEFAULT CERT`):
+
+```bash
+cert() { openssl s_client -connect "${DEMO_DOMAIN}:443" -servername "$DEMO_DOMAIN" </dev/null 2>/dev/null | openssl x509 -noout -issuer -dates; }
+cert                                               # the issuer says (STAGING)
+```
+
+**Gate 7:** five services healthy and an issuer with `(STAGING)`. Do not go on with another issuer: the production server has stricter limits
+([5 certificates for the same name every 7 days](https://letsencrypt.org/docs/rate-limits/)). Read `sudo docker compose logs traefik` instead.
+
+## 8. Production certificate and checks
+
+### 8.1 Switch to production
+
+On the instance. The `acme` volume is emptied because Traefik would otherwise keep the staging certificate and account:
+
+```bash
+cd /opt/autoops
+sudo sed -i 's|^ACME_CA_SERVER=.*|ACME_CA_SERVER=|' .env
+sudo stat -c '%a %U' .env                          # still 600 root
+sudo docker compose rm -sf traefik
+sudo docker volume rm "$(sudo docker volume ls -q -f label=com.docker.compose.project=autoops -f label=com.docker.compose.volume=acme)"
+sudo docker compose up -d --no-build --wait
+```
+
+### 8.2 From your machine
+
+```bash
+cert                                               # issuer Let's Encrypt, without (STAGING)
+SMOKE_DOMAIN="$DEMO_DOMAIN" SMOKE_CONNECT_ADDR="$IP" SMOKE_HTTPS_PORT=443 SMOKE_HEALTH_PATH=/api/v1/health \
+  SMOKE_PROTECTED_PATH=/api/v1/tickets ../../scripts/ops/smoke_test.sh
+for port in 22 80 443 2375 5001 5432 8000 8080 8082; do
+  timeout 4 bash -c "</dev/tcp/${IP}/${port}" 2>/dev/null && echo "${port} open" || echo "${port} closed"
+done
+```
+
+`smoke_test.sh` checks the certificate with the system trust, and must end without a `FAIL`. Only 22 (from your IP), 80 and 443 may be open.
+
+### 8.3 In the browser
+
+1. Open `https://<host name>`: no certificate warning. Sign in.
+2. Create one ticket, e.g. *"API returns 502 since the last deploy"*. Its real severity appears, and the agents' steps arrive live in the console
+   of the dashboard, with the final plan.
+3. In the OpenAI dashboard, the usage of the project shows those requests.
+4. Keep to about 10 tickets being analysed at once ([why](#env-on-the-instance)).
+
+### 8.4 On the instance
+
+```bash
+cd /opt/autoops
+sudo docker compose ps --format '{{.Service}} {{.Status}} {{.Image}}'   # healthy, and the images carry the commit
+free -m; sudo docker stats --no-stream; df -h /
+sudo docker compose logs | grep -cE 'sk-[A-Za-z0-9_-]{20,}'              # 0: the key is in no log
+
+# Metadata service: the host reaches it (200, the control); a container must not (it must end in a timeout).
+curl -s -o /dev/null -w '%{http_code}\n' -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token
+sudo docker compose exec api-gateway python -c "import urllib.request as u; print(u.urlopen(u.Request('http://169.254.169.254/latest/api/token', method='PUT', headers={'X-aws-ec2-metadata-token-ttl-seconds': '60'}), timeout=5).status)"
+```
+
+**Gate 8:** trusted certificate, smoke test without failures, only 22/80/443 open, login, one ticket analysed, metadata out of reach of the
+container. Write down what was **not** observed as well.
+
+## 9. Screenshots
+
+Save them **outside the repository** (`mkdir -m 700 ~/autoops-demo-evidence`). Only redacted copies may ever be published: cover the address bar
+and any host name, public IP, e-mail, account ID, ARN, access key ID, user name and browser profile. Crop or paint over; a blur can be undone.
+
+| When | What |
+|---|---|
+| 1 | Budget with its alerts (amounts only) |
+| 4 | Summary of the real `plan` |
+| 5 | Timer with its deadline before and after the reboot; console with `terminated`; `Client.InstanceInitiatedShutdown`; `InvalidVolume.NotFound` |
+| 6 | Instance running in the console; timer with its deadline |
+| 7, 8 | Issuer of the certificate; padlock in the browser; smoke test |
+| 8 | Login, ticket analysed, agents' console, `docker compose ps`, `docker stats` and `free -m` |
+| 10 | `Destroy complete!`; leftovers check; EC2 Global View; DuckDNS without an address |
+| Days later | Real cost in Billing → Cost Explorer (it can take more than 24 h) |
+
+## 10. Destroy and check that nothing is left
+
+Do it as soon as you finish. The automatic termination is the safety net, not the procedure, and it leaves the VPC and the key pair.
+
+### 10.1 Destroy
+
+```bash
+terraform destroy -var "admin_cidr=203.0.113.10/32"
+```
+
+Expected: `Destroy complete! Resources: 14 destroyed.` (one fewer if the instance had already terminated itself). If it fails, run it again; **do not
+delete `terraform.tfstate`** until 10.2 is clean. If the state is lost, this is one of the emergencies for root: terminate the instance tagged `Project=autoops-demo`, wait until it is
+`terminated`, delete the VPC with that tag (the console deletes its subnet, gateway, route table and security group) and the key pair.
+
+### 10.2 Nothing is left
+
+The account exists only for this, so the first five checks look at **everything** in the region, not only at what is tagged. A denied or failed query
+counts as a failure, never as "nothing left".
+
+```bash
+left() { # left <description> <aws ec2 arguments...>
+  local label=$1 out; shift
+  if ! out="$(aws ec2 "$@" --output text)"; then echo "FAIL  ${label}: the query failed"
+  elif [[ -n $out ]]; then echo "LEFT  ${label}: ${out}"
+  else echo "ok    ${label}"; fi
+}
+tag=Name=tag:Project,Values=autoops-demo
+left "instances"          describe-instances --query 'Reservations[].Instances[].[InstanceId]' \
+  --filters Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped
+left "volumes"            describe-volumes --query 'Volumes[].[VolumeId]'
+left "snapshots"          describe-snapshots --owner-ids self --query 'Snapshots[].[SnapshotId]'
+left "elastic addresses"  describe-addresses --query 'Addresses[].[PublicIp]'
+left "network interfaces" describe-network-interfaces --query 'NetworkInterfaces[].[NetworkInterfaceId]'
+left "VPCs"               describe-vpcs --filters "$tag" --query 'Vpcs[].[VpcId]'
+left "subnets"            describe-subnets --filters "$tag" --query 'Subnets[].[SubnetId]'
+left "internet gateways"  describe-internet-gateways --filters "$tag" --query 'InternetGateways[].[InternetGatewayId]'
+left "route tables"       describe-route-tables --filters "$tag" --query 'RouteTables[].[RouteTableId]'
+left "security groups"    describe-security-groups --filters "$tag" --query 'SecurityGroups[].[GroupId]'
+left "key pairs"          describe-key-pairs --query 'KeyPairs[].[KeyName]'
+terraform state list      # nothing
+```
+
+As `autoops-demo-viewer`, because the Terraform user only sees `us-east-1`: **EC2 Global View** → no instances or volumes in **any** region (the
+default VPCs, their subnets and security groups are normal and free; services other than EC2 may say that they are not authorized).
+The next day: Billing → Bills, with no new usage after the `destroy`.
+
+### 10.3 Close the rest
+
+1. **DuckDNS:** clear the address or delete the subdomain. AWS gives that IP to somebody else, who would receive your visitors.
+2. **OpenAI:** revoke the key and check that its usage stopped.
+3. **IAM (root):** deactivate and delete the access key, then delete the user `autoops-demo` and its policy. Keep `autoops-demo-viewer` until
+   the real cost is recorded; then delete it with its policy and its MFA device.
+4. **Your machine:** remove the profile from `~/.aws/credentials` and `~/.aws/config`; `ssh-keygen -R <ip>`; once 10.2 is clean,
+   `rm -f demo.tfplan terraform.tfvars terraform.tfstate terraform.tfstate.backup`.
+5. **Account:** keep it on the free plan with MFA and the budget, or close it from Account settings.
+
+**Gate 10:** every line of 10.2 is `ok`, Global View is empty and the steps of 10.3 are done. Days later, record the real cost in the story.
+
+## Troubleshooting
+
+| Symptom | Cause and what to do |
+|---|---|
+| SSH times out after having worked | Your IP changed: `tf_plan` (1 to change, 0 to destroy) and `terraform apply demo.tfplan` |
+| A plan wants to replace the instance | `image_tag` or `auto_terminate_hours` changed. Do not apply: restore `terraform.tfvars` |
+| `UnauthorizedOperation` in Terraform | Wrong `AWS_PROFILE`, or a permission is missing: add only that action, with its reason |
+| `VcpuLimitExceeded` or `PendingVerification` on launch | Limits of a new account: wait for the verification, or ask for the quota "Running On-Demand Standard" (2 vCPU are needed) |
+| The instance terminates within minutes | Read `StateReason.Code`. `Client.InstanceInitiatedShutdown`: the timer could not be armed (Get system log). `Client.InternalError`, or a volume or KMS code: AWS could not start it; destroy and repeat |
+| `cloud-init status` says `error` | `/var/log/cloud-init-output.log`. The deadline stays armed: destroy and apply again |
+| `TRAEFIK DEFAULT CERT` does not change | DNS is wrong or has an `AAAA`, or port 80 is closed: `sudo docker compose logs traefik` (do not publish it). Fix it before restarting |
+| `too many certificates` / `too many failed authorizations` | Let's Encrypt limits. Go back to staging, or use another subdomain |
+| `init_demo_env.sh` says that `.env` exists | It never overwrites. Before the first start: `sudo rm /opt/autoops/.env`. After it, the database keeps the old password, so edit it instead |
+| The analysis of a ticket fails | Balance or key of OpenAI: `sudo docker compose logs api-gateway` |
+| `terraform destroy` fails on the VPC | Something is still inside, usually an instance `shutting-down`: wait and repeat |
+
+# Reference
 
 ## Checks without an AWS account
 
@@ -44,58 +568,7 @@ from the Let's Encrypt **staging** server (browsers do not trust them) until `AC
 
 Keep the demo to about 10 tickets being analysed at once: each one holds a database connection and the pool has 15 ([US-BE-003](../../.claude/context/user_stories/epic_16_backend/US-BE-003_db_pool_background_tasks.md)).
 
-## IAM user for Terraform
-
-The root user only creates the account and this IAM user. It gets MFA and **no access keys**.
-
-### 1. Account (root, console)
-
-1. Create the account with the free plan and turn on MFA for the root user. Check that root has no access keys.
-2. Billing and Cost Management → Budgets: create a budget with an e-mail alert. The IAM user has no billing permissions.
-
-### 2. Policy and user (console)
-
-1. IAM → Policies → Create policy → JSON: paste [`iam-policy.json`](iam-policy.json). Name: `autoops-demo-terraform`. It has to be a
-   customer managed policy; it is too long for an inline one.
-2. IAM → Users → Create user `autoops-demo`, **without** console access. Attach only `autoops-demo-terraform`.
-3. User → Security credentials → Create access key → Command Line Interface. The secret is shown once.
-
-### 3. Credentials on your machine
-
-```bash
-sudo dnf install awscli2                     # Fedora; other systems: AWS CLI v2 documentation
-aws configure --profile autoops-demo         # region us-east-1; stored in ~/.aws, never in the repository
-export AWS_PROFILE=autoops-demo AWS_REGION=us-east-1
-aws sts get-caller-identity                  # the ARN must end in user/autoops-demo, never in :root
-```
-
-### 4. Check the limits before using it
-
-`--dry-run` creates nothing: AWS answers `DryRunOperation` if the call would be allowed and `UnauthorizedOperation` if not.
-The launch checks need the default VPC that new accounts have.
-
-```bash
-AMI="$(aws ssm get-parameter --query Parameter.Value --output text \
-  --name /aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id)"
-
-launch() { # launch <instance type> <volume GiB> <tag value> <HttpTokens>
-  aws ec2 run-instances --dry-run --image-id "$AMI" --instance-type "$1" \
-    --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeType=gp3,VolumeSize=$2,Encrypted=true}" \
-    --tag-specifications "ResourceType=instance,Tags=[{Key=Project,Value=$3}]" \
-    --metadata-options "HttpTokens=$4"
-}
-launch t3.small 16 autoops-demo required     # DryRunOperation
-launch t3.large 16 autoops-demo required     # UnauthorizedOperation (instance type)
-launch t3.small 30 autoops-demo required     # UnauthorizedOperation (volume size)
-launch t3.small 16 other        required     # UnauthorizedOperation (tag)
-launch t3.small 16 autoops-demo optional     # UnauthorizedOperation (IMDSv1)
-
-aws ec2 describe-vpcs --region us-west-2     # UnauthorizedOperation (region)
-aws iam list-users                           # AccessDenied
-aws s3 ls                                    # AccessDenied
-```
-
-### What the policy allows
+## What the policy allows
 
 | Statement | Allows |
 |---|---|
@@ -110,8 +583,3 @@ aws s3 ls                                    # AccessDenied
 
 It does not limit **how many** instances are launched; the budget alert covers that. If Terraform is denied an action,
 add only that action with its reason, in the policy and in the story.
-
-### 5. When the demo is over
-
-After `terraform destroy`: deactivate and delete the access key, delete the user and the policy, and remove the profile
-from `~/.aws/credentials` and `~/.aws/config`.
