@@ -48,6 +48,7 @@
 - [ ] **AC-2: Least-Privilege IAM User**
   - `infra/terraform/iam-policy.json` with the policy in the Technical Notes, and the procedure in the README: root only to create the account (MFA, no access keys) and the user; `aws configure --profile autoops-demo`; deactivate the key when finished.
   - **Verification:** action names, resource types and condition keys checked against the AWS Service Reference. On the real account: `plan`, `apply`, an SSH CIDR change and `destroy` work with that user, and launching another instance type, or in another region, is denied. Any permission that turns out to be missing is added with its reason.
+  - **Evidence status:** policy and procedure written. Every action, resource type and condition key exists in the AWS Service Reference, and every API call the provider makes for these resources is covered; that review found the missing `ModifyInstanceAttribute`. `terraform test` fails if the policy and the code disagree on region, instance type, volume or tag. **Not yet seen:** anything on a real account, so this criterion stays open.
 
 - [ ] **AC-3: First Boot and Automatic Termination**
   - `user_data.sh.tftpl`, with no secrets: (1) termination timer, (2) required packages, (3) service user, (4) clone at `image_tag` into `/opt/autoops`, (5) `60_docker.sh`. It does not start the stack. Errors are visible in the cloud-init log and leave the timer active.
@@ -71,107 +72,11 @@
 
 ### IAM policy (AC-2)
 
-Names checked against the AWS Service Reference on 2026-11-29; **not yet exercised on an account**. `ModifyInstanceAttribute`, `StartInstances` and `StopInstances` are left out on purpose: a change means recreating the instance. There is no `iam:*`, so no role can be attached.
+The policy is [`infra/terraform/iam-policy.json`](../../../../infra/terraform/iam-policy.json) and the procedure is in [`infra/terraform/README.md`](../../../../infra/terraform/README.md). It was checked against the AWS Service Reference and against the API calls in the source of provider 6.74.0 (2026-11-29); **not yet exercised on an account**.
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "ReadEc2",
-      "Effect": "Allow",
-      "Action": [
-        "ec2:DescribeAvailabilityZones", "ec2:DescribeImages", "ec2:DescribeInstanceAttribute",
-        "ec2:DescribeInstanceCreditSpecifications", "ec2:DescribeInstanceTypeOfferings", "ec2:DescribeInstanceTypes", "ec2:DescribeInstances",
-        "ec2:DescribeInternetGateways", "ec2:DescribeKeyPairs", "ec2:DescribeNetworkAcls",
-        "ec2:DescribeNetworkInterfaces", "ec2:DescribeRouteTables", "ec2:DescribeSecurityGroupRules",
-        "ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeTags", "ec2:DescribeVolumes",
-        "ec2:DescribeVpcAttribute", "ec2:DescribeVpcs", "ec2:DescribeSnapshots", "ec2:DescribeAddresses"
-      ],
-      "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-1" } }
-    },
-    {
-      "Sid": "ReadUbuntuAmiParameter",
-      "Effect": "Allow",
-      "Action": "ssm:GetParameter",
-      "Resource": "arn:aws:ssm:us-east-1::parameter/aws/service/canonical/ubuntu/server/26.04/*"
-    },
-    {
-      "Sid": "CreateFreeResources",
-      "Effect": "Allow",
-      "Action": [
-        "ec2:CreateVpc", "ec2:CreateSubnet", "ec2:CreateInternetGateway", "ec2:CreateRouteTable",
-        "ec2:CreateSecurityGroup", "ec2:ImportKeyPair"
-      ],
-      "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-1" } }
-    },
-    {
-      "Sid": "ManageOnlyDemoResources",
-      "Effect": "Allow",
-      "Action": [
-        "ec2:AttachInternetGateway", "ec2:DetachInternetGateway", "ec2:DeleteInternetGateway",
-        "ec2:CreateRoute", "ec2:DeleteRoute", "ec2:AssociateRouteTable", "ec2:DisassociateRouteTable",
-        "ec2:DeleteRouteTable", "ec2:DeleteSubnet", "ec2:DeleteVpc", "ec2:DeleteKeyPair",
-        "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress",
-        "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress",
-        "ec2:ModifySecurityGroupRules", "ec2:DeleteSecurityGroup", "ec2:TerminateInstances"
-      ],
-      "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-1", "aws:ResourceTag/Project": "autoops-demo" } }
-    },
-    {
-      "Sid": "CreateSecurityGroupRules",
-      "Effect": "Allow",
-      "Action": ["ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress"],
-      "Resource": "arn:aws:ec2:us-east-1:*:security-group-rule/*"
-    },
-    {
-      "Sid": "LaunchOnlyT3Small",
-      "Effect": "Allow",
-      "Action": "ec2:RunInstances",
-      "Resource": "arn:aws:ec2:us-east-1:*:instance/*",
-      "Condition": { "StringEquals": { "ec2:InstanceType": "t3.small", "ec2:MetadataHttpTokens": "required", "aws:RequestTag/Project": "autoops-demo" } }
-    },
-    {
-      "Sid": "LaunchOnlySmallEncryptedGp3",
-      "Effect": "Allow",
-      "Action": "ec2:RunInstances",
-      "Resource": "arn:aws:ec2:us-east-1:*:volume/*",
-      "Condition": {
-        "StringEquals": { "ec2:VolumeType": "gp3" },
-        "NumericLessThanEquals": { "ec2:VolumeSize": "16" },
-        "Bool": { "ec2:Encrypted": "true" }
-      }
-    },
-    {
-      "Sid": "LaunchDependencies",
-      "Effect": "Allow",
-      "Action": "ec2:RunInstances",
-      "Resource": [
-        "arn:aws:ec2:us-east-1::image/*", "arn:aws:ec2:us-east-1:*:subnet/*",
-        "arn:aws:ec2:us-east-1:*:security-group/*", "arn:aws:ec2:us-east-1:*:key-pair/*",
-        "arn:aws:ec2:us-east-1:*:network-interface/*"
-      ]
-    },
-    {
-      "Sid": "TagOnlyAtCreation",
-      "Effect": "Allow",
-      "Action": "ec2:CreateTags",
-      "Resource": "arn:aws:ec2:us-east-1:*:*/*",
-      "Condition": {
-        "StringEquals": {
-          "ec2:CreateAction": [
-            "CreateVpc", "CreateSubnet", "CreateInternetGateway", "CreateRouteTable", "CreateSecurityGroup",
-            "ImportKeyPair", "RunInstances", "AuthorizeSecurityGroupIngress", "AuthorizeSecurityGroupEgress"
-          ]
-        }
-      }
-    }
-  ]
-}
-```
+- `ModifyInstanceAttribute` is needed: when it creates an instance the provider always sets `instance_initiated_shutdown_behavior` again with that call. It is limited to that attribute with the value `terminate`, so the user cannot change it to `stop` nor edit anything else.
+- `StartInstances`, `StopInstances` and the other `Modify*` calls are left out on purpose: a change means recreating the instance. There is no `iam:*`, so no role can be attached.
+- It must be a customer managed policy: it exceeds the 2,048 characters of an inline user policy (the limit of a managed one is 6,144).
 
 ### Cost (us-east-1, on demand, 2026-11-29)
 

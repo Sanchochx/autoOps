@@ -96,6 +96,42 @@ run "instance_hardening" {
   }
 }
 
+# The operator's policy (iam-policy.json) must allow exactly what the code asks for. `one` fails if a statement is missing.
+run "iam_policy_matches_the_code" {
+  command = plan
+
+  assert {
+    condition = (
+      one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "LaunchOnlyT3Small"]).StringEquals["ec2:InstanceType"] == aws_instance.demo.instance_type &&
+      one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "LaunchOnlyT3Small"]).StringEquals["ec2:MetadataHttpTokens"] == aws_instance.demo.metadata_options[0].http_tokens &&
+      one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "LaunchOnlyT3Small"]).StringEquals["aws:RequestTag/Project"] == aws_instance.demo.volume_tags["Project"]
+    )
+    error_message = "Instance type, IMDSv2 and tag must match the LaunchOnlyT3Small statement."
+  }
+  assert {
+    condition = (
+      one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "LaunchOnlySmallEncryptedGp3"]).StringEquals["ec2:VolumeType"] == aws_instance.demo.root_block_device[0].volume_type &&
+      tonumber(one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "LaunchOnlySmallEncryptedGp3"]).NumericLessThanEquals["ec2:VolumeSize"]) >= aws_instance.demo.root_block_device[0].volume_size &&
+      tobool(one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "LaunchOnlySmallEncryptedGp3"]).Bool["ec2:Encrypted"]) == aws_instance.demo.root_block_device[0].encrypted
+    )
+    error_message = "The root volume must fit the LaunchOnlySmallEncryptedGp3 statement."
+  }
+  assert {
+    condition = (
+      one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "ManageOnlyDemoResources"]).StringEquals["aws:RequestedRegion"] == var.region &&
+      one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "ManageOnlyDemoResources"]).StringEquals["aws:ResourceTag/Project"] == aws_instance.demo.volume_tags["Project"]
+    )
+    error_message = "Region and tag must match the ManageOnlyDemoResources statement."
+  }
+  assert {
+    condition = (
+      one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "SetShutdownToTerminateOnly"]).StringEquals["ec2:Attribute/InstanceInitiatedShutdownBehavior"] == aws_instance.demo.instance_initiated_shutdown_behavior &&
+      one([for s in jsondecode(file("iam-policy.json")).Statement : s.Condition if s.Sid == "SetShutdownToTerminateOnly"]).StringEquals["aws:ResourceTag/Project"] == aws_instance.demo.volume_tags["Project"]
+    )
+    error_message = "The shutdown behaviour must match the SetShutdownToTerminateOnly statement."
+  }
+}
+
 # --- Rejected input --------------------------------------------------------------------------------------------------
 
 run "rejects_ssh_open_to_the_world" {
