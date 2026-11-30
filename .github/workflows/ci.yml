@@ -222,6 +222,32 @@ jobs:
         run: scripts/ci/test_create_user.sh
       - name: edge_net addressing guard (check_edge_net.sh)
         run: scripts/ci/test_edge_net_guard.sh
+      # US-AWS-001: the AWS demo always arms its automatic termination first, and its .env script leaks no secret.
+      - name: First boot of the AWS demo (first_boot.sh)
+        run: scripts/ci/test_first_boot.sh
+      - name: .env of the AWS demo (init_demo_env.sh)
+        run: scripts/ci/test_init_demo_env.sh
+
+  # US-AWS-001 AC-5. Static checks and tests of infra/terraform with a mocked provider: no AWS account, no credentials, no
+  # state. Nothing is ever planned or applied from CI. `-lockfile=readonly` fails if the lock file is not up to date.
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate
+      - run: terraform test
 
   # Lints every tracked shell script with the shellcheck preinstalled on the runner (see .shellcheckrc).
   shellcheck:
@@ -400,7 +426,7 @@ jobs:
           { echo "### npm audit: \`apps/frontend\` (omit dev)"; echo '```'; npm audit --omit=dev || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           npm audit --omit=dev --audit-level=high
 
-  # Misconfiguration scan (Trivy `config`) of every Dockerfile. Trivy does not parse docker-compose files; the Compose
+  # Misconfiguration scan (Trivy `config`) of every Dockerfile and of infra/terraform. Trivy does not parse docker-compose files; the Compose
   # is covered by the `compose` jobs. HIGH and CRITICAL fail the job.
   trivy-config:
     runs-on: ubuntu-24.04
@@ -428,12 +454,12 @@ jobs:
         if: always()
         run: |
           cat trivy-config.txt 2>/dev/null || echo "no report"
-          { echo "### Trivy config (Dockerfiles)"; echo '```'; cat trivy-config.txt 2>/dev/null || echo "no report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Trivy config (Dockerfiles and Terraform)"; echo '```'; cat trivy-config.txt 2>/dev/null || echo "no report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   # The only status branch protection requires: it passes when every job in `needs` succeeded.
   # `if: always()` makes it run (and fail) when a needed job failed, was cancelled or skipped.
   ci:
-    needs: [backend, frontend, compose, compose-guard, shellcheck, images, runner-compose, runner-workflows, deploy-guards, lint-python, dependency-audit, trivy-config]
+    needs: [backend, frontend, compose, compose-guard, shellcheck, images, runner-compose, runner-workflows, deploy-guards, lint-python, dependency-audit, trivy-config, terraform]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

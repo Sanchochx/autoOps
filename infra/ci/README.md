@@ -20,7 +20,9 @@ on GitHub-hosted runners. It **validates and builds**: pull requests build the i
 | `runner-workflows` | A workflow that targets the self-hosted runner (`autoops-prod`) is triggered only by `workflow_dispatch` or `push` to `main`, and its jobs declare `environment: production` | `scripts/ci/check_runner_workflows.sh` (needs PyYAML) |
 | `lint-python` | `ruff check .` over all Python (gateway, AI engine, MCP servers, tests, scripts) with the rules in `ruff.toml` | `pip install ruff==0.17.4 && ruff check .` |
 | `dependency-audit` | `pip-audit` on the three `requirements.txt` (gateway, AI engine, MCP logs) and `npm audit --omit=dev --audit-level=high` on the frontend; reports go to the job summary | see [Security scans](#security-scans) |
-| `trivy-config` | Trivy `config` (misconfigurations) on every Dockerfile; fails on HIGH/CRITICAL | `trivy config --severity HIGH,CRITICAL .` |
+| `deploy-guards` | The deploy, smoke test, environment and AWS demo scripts (`first_boot.sh`, `init_demo_env.sh`) with fake commands | `scripts/ci/test_*.sh` |
+| `terraform` | `infra/terraform`: `fmt`, `init` without backend and with a read-only lock file, `validate` and `test` on a mocked provider. No AWS account, credentials or state; nothing is planned or applied from CI | `cd infra/terraform && terraform init -backend=false && terraform fmt -check -recursive && terraform validate && terraform test` |
+| `trivy-config` | Trivy `config` (misconfigurations) on every Dockerfile and on `infra/terraform`; fails on HIGH/CRITICAL | `trivy config --severity HIGH,CRITICAL .` |
 | `publish` | Only on `push` to `main`, after `ci` is green: pushes the four images tagged with the commit SHA (the only job with `packages: write`) | — |
 | `ci` | Aggregate gate: passes only if every job above succeeded (also when one failed, was cancelled or skipped) | — |
 
@@ -32,7 +34,7 @@ on GitHub-hosted runners. It **validates and builds**: pull requests build the i
 | pip-audit (`dependency-audit`) | the three `requirements.txt`, resolved to the versions pip would install | **any** known advisory: pip-audit has no severity filter, so it cannot be limited to high/critical |
 | npm audit (`dependency-audit`) | `apps/frontend`, production dependencies only (`--omit=dev`) | severity `high` or `critical` (`--audit-level=high`) |
 | Trivy image (`images`) | the 4 built images (`autoops/<service>:dev`), OS and library vulnerabilities | `HIGH`/`CRITICAL` **with a fix available** (`ignore-unfixed: true`) |
-| Trivy config (`trivy-config`) | every Dockerfile (misconfigurations such as running as root) | `HIGH`/`CRITICAL` |
+| Trivy config (`trivy-config`) | every Dockerfile (misconfigurations such as running as root) and the Terraform of the AWS demo; `AWS-0104` is accepted in `.trivyignore` | `HIGH`/`CRITICAL` |
 
 - Trivy has no parser for `docker-compose.yml`; the Compose file is validated by the `compose*` jobs and
   `scripts/ci/check_*.sh` instead. The `postgres` image is upstream and is not built here, so it is not scanned.

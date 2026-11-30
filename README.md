@@ -244,7 +244,7 @@ Each item says where it is implemented, so it can be checked rather than trusted
 **Supply chain and CI** ([`infra/ci/README.md`](infra/ci/README.md#security-scans))
 - Scans that block the merge: **ruff** (including the bandit `S` rules), **pip-audit** on the three requirements files,
   **npm audit** from `high` upwards on production dependencies, **Trivy** on the four built images (HIGH/CRITICAL with a
-  fix available) and **Trivy config** on every Dockerfile. The Trivy binary is pinned. An ignore entry must carry a written
+  fix available) and **Trivy config** on every Dockerfile and on the Terraform. The Trivy binary is pinned. An ignore entry must carry a written
   justification, a review rule stated in [`.trivyignore`](.trivyignore).
 - Every third-party GitHub Action is pinned to a full commit SHA. Workflows default to read-only permissions; only `publish`
   has `packages: write`. There is no `pull_request_target`, and no job persists the checkout credentials.
@@ -466,6 +466,9 @@ Requires `DATABASE_URL` (`postgresql+asyncpg://...`) in `.env`.
   triage answer silently becomes `medium`.
 - Agents run as background tasks inside the gateway process. If that process stops mid-run, the code has no recovery step
   and the ticket stays `investigating`.
+- About 15 tickets can be analysed at once: each one holds a database connection until its agents finish and the pool has
+  15 (5 plus 10 of overflow). Beyond that, requests wait 30 s and fail with `500`
+  ([US-BE-003](.claude/context/user_stories/epic_16_backend/US-BE-003_db_pool_background_tasks.md), not implemented).
 
 **Access control**
 - A single role: every signed-in user can do everything, including `DELETE /api/v1/tickets` (the dashboard asks for

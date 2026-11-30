@@ -42,7 +42,7 @@ generates the other secrets and writes `/opt/autoops/.env` (root, 0600). It neve
 `validate_env.sh`. Use an OpenAI key of its own with a spending limit, and revoke it when the demo is over. Certificates come
 from the Let's Encrypt **staging** server (browsers do not trust them) until `ACME_CA_SERVER` is emptied.
 
-Keep the demo to about 10 tickets being analysed at once: each one holds a database connection and the pool has 15.
+Keep the demo to about 10 tickets being analysed at once: each one holds a database connection and the pool has 15 ([US-BE-003](../../.claude/context/user_stories/epic_16_backend/US-BE-003_db_pool_background_tasks.md)).
 
 ## IAM user for Terraform
 
