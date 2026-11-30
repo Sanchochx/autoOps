@@ -10,6 +10,12 @@ id_rsa*
 *.pub
 *.tfstate
 *.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+.terraform/
+override.tf
+*_override.tf
 .claude/settings.local.json
 
 # ── Database dumps and backups ──────────────────────────────

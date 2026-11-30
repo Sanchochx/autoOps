@@ -1,0 +1,12 @@
+# cp terraform.tfvars.example terraform.tfvars      (terraform.tfvars is ignored by git; no secrets in it either)
+
+# Your current public IPv4 with /32. It is dynamic: look it up on every run, e.g.
+#   terraform apply -var "admin_cidr=$(curl -fsS https://checkip.amazonaws.com)/32"
+admin_cidr = "<your public IPv4>/32"
+
+# Full SHA of a commit on `main` whose CI published the images.
+image_tag = "<40-character commit SHA>"
+
+# Defaults, uncomment to change:
+# auto_terminate_hours = 4                        # 1 to 12
+# ssh_public_key_path  = "~/.ssh/id_ed25519.pub"

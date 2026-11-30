@@ -6,3 +6,12 @@
 #   # CVE-2099-0001: the vulnerable function is never called (we only use the parser). Accepted by @owner 2026-11-07.
 #   # Review by 2027-02-07 or when a fixed version exists.
 #   CVE-2099-0001
+
+# AWS-0104 (unrestricted egress), two findings in infra/terraform/network.tf (US-AWS-001): accepted, not a false positive. The
+# demo instance must reach apt mirrors, GHCR, Docker Hub, GitHub, Let's Encrypt and the OpenAI API, none of which has fixed
+# address ranges, so the destination cannot be narrowed in a security group. Egress is already limited to TCP 80 and 443
+# (terraform test fails otherwise); limiting the ports does not clear the rule, which only looks at the destination. An egress
+# proxy or NAT with filtering would cost more than the demo. Exposure: one instance with no IAM role that terminates itself
+# within hours. This entry silences the rule for the whole repository: check any new security group by hand.
+# Accepted by @Sanchochx 2026-11-29. Review by 2027-02-28, or before AWS hosts anything longer-lived than the demo.
+AWS-0104

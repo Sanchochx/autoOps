@@ -8,7 +8,7 @@
   The workflow (TASK_EXECUTION.md) updates this file when closing each US.
 -->
 
-**Last updated:** 2026-11-01
+**Last updated:** 2026-11-29
 **Version:** 3.0
 
 ---
@@ -19,12 +19,12 @@
 ┌─────────────────────────────────────────────────────────────┐
 │  OVERALL PROJECT PROGRESS                                   │
 ├─────────────────────────────────────────────────────────────┤
-│  Total User Stories:             33                         │
+│  Total User Stories:             35                         │
 │  ✅ Completed:                   33                         │
-│  ⏳ In Progress:                 0                          │
-│  ⏸️  Pending:                    0                          │
+│  ⏳ In Progress:                 1                          │
+│  ⏸️  Pending:                    1                          │
 │                                                             │
-│  Progress: [██████████] 100% (33/33)                         │
+│  Progress: [█████████░] 94% (33/35)                          │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -59,7 +59,8 @@
 | 13 | Reverse Proxy & TLS (Traefik, self-signed / Let's Encrypt) | PROXY | 3 | 3 | 0 | 0 | [██████████] 100% |
 | 14 | CI/CD (GitHub Actions, GHCR, self-hosted runner) | CICD | 5 | 5 | 0 | 0 | [██████████] 100% |
 | 15 | Frontend Ticket Management | FE | 1 | 1 | 0 | 0 | [██████████] 100% |
-| 16 | Backend Ticket Lifecycle | BE | 1 | 1 | 0 | 0 | [██████████] 100% |
+| 16 | Backend Ticket Lifecycle | BE | 2 | 1 | 0 | 1 | [█████░░░░░] 50% |
+| 17 | AWS Demo Deployment (Terraform) | AWS | 1 | 0 | 1 | 0 | [░░░░░░░░░░] 0% |
 
 ---
 
@@ -510,6 +511,40 @@
 - **Dependencies:** US-INT-001, US-INT-002, US-DB-001, US-FE-001
 - **Acceptance Criteria:** 5
 - **Scope:** `tickets.analysis` + `escalated` status (Alembic 0002), gateway persists the RCA (failure returns to `open`), frontend shows the persisted analysis.
+
+#### [ ] US-BE-003: Do Not Hold Database Connections While the Agents Work
+- **File:** `context/user_stories/epic_16_backend/US-BE-003_db_pool_background_tasks.md`
+- **Priority:** MEDIUM
+- **Estimate:** 3 pts
+- **Dependencies:** US-BE-002
+- **Acceptance Criteria:** 3
+- **Scope:** about 15 simultaneous analyses exhaust the connection pool; documented as a known limitation, not started.
+
+---
+
+# 🎯 PHASE 6: CLOUD DEMO
+
+**Goal:** Create, show and destroy a minimal AWS deployment with Terraform for the portfolio, at the lowest cost and with nothing left billing.
+**Epics:** 17 AWS Demo Deployment
+**Total US:** 1 (8 pts)
+**Progress:** [░░░░░░░░░░] 0% (0/1)
+
+---
+
+## Epic 17: AWS Demo Deployment - Terraform, EC2 and automatic termination
+
+**Priority:** MEDIUM
+**Folder:** `context/user_stories/epic_17_aws_demo/`
+
+### User Stories
+
+#### [~] US-AWS-001: Ephemeral AWS Demo Deployment with Terraform
+- **File:** `context/user_stories/epic_17_aws_demo/US-AWS-001_terraform_demo.md`
+- **Priority:** MEDIUM
+- **Estimate:** 8 pts
+- **Dependencies:** US-PROXY-002, US-CICD-002, US-SYS-002
+- **Acceptance Criteria:** 6
+- **Scope:** one `t3.small` in a minimal VPC, images from GHCR, Let's Encrypt with DuckDNS, `.env` created on the instance, automatic termination, Terraform checks in CI.
 
 ---
 
