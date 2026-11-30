@@ -8,7 +8,7 @@ mock_provider "aws" {
 
   override_data {
     target = data.aws_ec2_instance_type_offerings.available
-    values = { locations = ["us-east-1c", "us-east-1a"] }
+    values = { locations = ["us-east-2c", "us-east-2a"] }
   }
 }
 
@@ -22,15 +22,15 @@ run "defaults" {
   command = plan
 
   assert {
-    condition     = var.region == "us-east-1" && aws_instance.demo.instance_type == "t3.small"
-    error_message = "The demo must default to a t3.small in us-east-1."
+    condition     = var.region == "us-east-2" && aws_instance.demo.instance_type == "t3.small"
+    error_message = "The demo must default to a t3.small in us-east-2."
   }
   assert {
     condition     = var.auto_terminate_hours == 4
     error_message = "auto_terminate_hours must default to 4."
   }
   assert {
-    condition     = aws_subnet.public.availability_zone == "us-east-1a"
+    condition     = aws_subnet.public.availability_zone == "us-east-2a"
     error_message = "The subnet must be in a zone that offers the instance type."
   }
 }
@@ -256,7 +256,7 @@ run "new_ip_ami_and_zones_keep_the_instance" {
   }
   override_data {
     target = data.aws_ec2_instance_type_offerings.available
-    values = { locations = ["us-east-1d"] }
+    values = { locations = ["us-east-2b"] }
   }
 
   assert {
@@ -267,7 +267,7 @@ run "new_ip_ami_and_zones_keep_the_instance" {
     condition = (
       aws_instance.demo.id == run.first_apply.instance_id &&
       aws_instance.demo.ami == "ami-11111111111111111" &&
-      aws_subnet.public.availability_zone == "us-east-1a"
+      aws_subnet.public.availability_zone == "us-east-2a"
     )
     error_message = "A new address, AMI or zone list must not replace the running instance."
   }

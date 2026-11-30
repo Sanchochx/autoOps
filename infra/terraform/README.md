@@ -121,7 +121,7 @@ Three identities, each with one job:
 3. Same user → Security credentials → **Assign MFA device** → Authenticator app. Until it has one, the policy denies it everything.
 4. In a private window, sign in as `autoops-demo-viewer` with the account ID (do not write that URL in the repository). Check:
    - it asks for the MFA code;
-   - EC2 → Instances opens in `us-east-1` (some panels may say that they are not authorized: that is expected);
+   - EC2 → Instances opens in `us-east-2` (some panels may say that they are not authorized: that is expected);
    - EC2 → Key pairs → Create key pair is **denied** (a key pair is free; if it is created, delete it and fix the policy);
    - IAM → Users is denied, and Billing → Credits opens.
 
@@ -137,8 +137,11 @@ keys, and the checks of 2.2 gave the expected answers.
 
 `aws configure` asks for the key, so it does not reach the shell history. It is stored in `~/.aws`, never in the repository.
 
+The region is `us-east-2` because a service control policy (SCP) of the AWS organization denies EC2 everywhere else that was tried
+(`us-east-1`, `us-west-1`, `us-west-2`, `eu-west-1`, `eu-central-1` and `sa-east-1`; checked with `describe-vpcs`). IAM cannot override it.
+
 ```bash
-aws configure --profile autoops-demo         # region us-east-1, output json
+aws configure --profile autoops-demo         # region us-east-2, output json
 stat -c '%a %n' ~/.aws/credentials           # 600
 ```
 
@@ -146,7 +149,7 @@ stat -c '%a %n' ~/.aws/credentials           # 600
 
 ```bash
 cd infra/terraform                           # from the root of the repository
-export AWS_PROFILE=autoops-demo AWS_REGION=us-east-1 AWS_PAGER=
+export AWS_PROFILE=autoops-demo AWS_REGION=us-east-2 AWS_PAGER=
 aws sts get-caller-identity                  # the ARN must end in user/autoops-demo, never in :root
 ```
 
@@ -239,7 +242,7 @@ while :; do
 done
 ```
 
-In the browser, as `autoops-demo-viewer`: EC2 → Instances, region **N. Virginia (us-east-1)**, filter `Project = autoops-demo`.
+In the browser, as `autoops-demo-viewer`: EC2 → Instances, region **Ohio (us-east-2)**, filter `Project = autoops-demo`.
 
 ### 5.2 Look inside
 
@@ -497,7 +500,7 @@ left "key pairs"          describe-key-pairs --query 'KeyPairs[].[KeyName]'
 terraform state list      # nothing
 ```
 
-As `autoops-demo-viewer`, because the Terraform user only sees `us-east-1`: **EC2 Global View** → no instances or volumes in **any** region (the
+As `autoops-demo-viewer`, because the Terraform user only sees `us-east-2`: **EC2 Global View** → no instances or volumes in **any** region (the
 default VPCs, their subnets and security groups are normal and free; services other than EC2 may say that they are not authorized).
 The next day: Billing → Bills, with no new usage after the `destroy`.
 
@@ -572,7 +575,7 @@ Keep the demo to about 10 tickets being analysed at once: each one holds a datab
 
 | Statement | Allows |
 |---|---|
-| `ReadEc2` | Read the EC2 resources Terraform manages, plus snapshots and addresses to look for leftovers; `us-east-1` only |
+| `ReadEc2` | Read the EC2 resources Terraform manages, plus snapshots and addresses to look for leftovers; `us-east-2` only |
 | `ReadUbuntuAmiParameter` | Read Canonical's public AMI parameter |
 | `CreateFreeResources` | Create the VPC pieces and the security group, import the SSH key (none is billed) |
 | `ManageOnlyDemoResources` | Change or delete only what is tagged `Project=autoops-demo`, including terminating the instance |

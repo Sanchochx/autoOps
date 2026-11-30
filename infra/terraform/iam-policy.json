@@ -13,13 +13,13 @@
         "ec2:DescribeVpcAttribute", "ec2:DescribeVpcs", "ec2:DescribeSnapshots", "ec2:DescribeAddresses"
       ],
       "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-1" } }
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-2" } }
     },
     {
       "Sid": "ReadUbuntuAmiParameter",
       "Effect": "Allow",
       "Action": "ssm:GetParameter",
-      "Resource": "arn:aws:ssm:us-east-1::parameter/aws/service/canonical/ubuntu/server/26.04/*"
+      "Resource": "arn:aws:ssm:us-east-2::parameter/aws/service/canonical/ubuntu/server/26.04/*"
     },
     {
       "Sid": "CreateFreeResources",
@@ -29,7 +29,7 @@
         "ec2:CreateSecurityGroup", "ec2:ImportKeyPair"
       ],
       "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-1" } }
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-2" } }
     },
     {
       "Sid": "ManageOnlyDemoResources",
@@ -43,13 +43,13 @@
         "ec2:ModifySecurityGroupRules", "ec2:DeleteSecurityGroup", "ec2:TerminateInstances"
       ],
       "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-1", "aws:ResourceTag/Project": "autoops-demo" } }
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-2", "aws:ResourceTag/Project": "autoops-demo" } }
     },
     {
       "Sid": "SetShutdownToTerminateOnly",
       "Effect": "Allow",
       "Action": "ec2:ModifyInstanceAttribute",
-      "Resource": "arn:aws:ec2:us-east-1:*:instance/*",
+      "Resource": "arn:aws:ec2:us-east-2:*:instance/*",
       "Condition": {
         "StringEquals": {
           "aws:ResourceTag/Project": "autoops-demo",
@@ -61,20 +61,20 @@
       "Sid": "CreateSecurityGroupRules",
       "Effect": "Allow",
       "Action": ["ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress"],
-      "Resource": "arn:aws:ec2:us-east-1:*:security-group-rule/*"
+      "Resource": "arn:aws:ec2:us-east-2:*:security-group-rule/*"
     },
     {
       "Sid": "LaunchOnlyT3Small",
       "Effect": "Allow",
       "Action": "ec2:RunInstances",
-      "Resource": "arn:aws:ec2:us-east-1:*:instance/*",
+      "Resource": "arn:aws:ec2:us-east-2:*:instance/*",
       "Condition": { "StringEquals": { "ec2:InstanceType": "t3.small", "ec2:MetadataHttpTokens": "required", "aws:RequestTag/Project": "autoops-demo" } }
     },
     {
       "Sid": "LaunchOnlySmallEncryptedGp3",
       "Effect": "Allow",
       "Action": "ec2:RunInstances",
-      "Resource": "arn:aws:ec2:us-east-1:*:volume/*",
+      "Resource": "arn:aws:ec2:us-east-2:*:volume/*",
       "Condition": {
         "StringEquals": { "ec2:VolumeType": "gp3" },
         "NumericLessThanEquals": { "ec2:VolumeSize": "16" },
@@ -86,16 +86,16 @@
       "Effect": "Allow",
       "Action": "ec2:RunInstances",
       "Resource": [
-        "arn:aws:ec2:us-east-1::image/*", "arn:aws:ec2:us-east-1:*:subnet/*",
-        "arn:aws:ec2:us-east-1:*:security-group/*", "arn:aws:ec2:us-east-1:*:key-pair/*",
-        "arn:aws:ec2:us-east-1:*:network-interface/*"
+        "arn:aws:ec2:us-east-2::image/*", "arn:aws:ec2:us-east-2:*:subnet/*",
+        "arn:aws:ec2:us-east-2:*:security-group/*", "arn:aws:ec2:us-east-2:*:key-pair/*",
+        "arn:aws:ec2:us-east-2:*:network-interface/*"
       ]
     },
     {
       "Sid": "TagOnlyAtCreation",
       "Effect": "Allow",
       "Action": "ec2:CreateTags",
-      "Resource": "arn:aws:ec2:us-east-1:*:*/*",
+      "Resource": "arn:aws:ec2:us-east-2:*:*/*",
       "Condition": {
         "StringEquals": {
           "ec2:CreateAction": [

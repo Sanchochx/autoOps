@@ -1,9 +1,9 @@
 # No secrets here: every Terraform variable, even a `sensitive` one, ends up in the state.
 
 variable "region" {
-  description = "AWS region. The IAM policy of the demo only allows us-east-1."
+  description = "AWS region. The IAM policy of the demo only allows us-east-2."
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "instance_type" {

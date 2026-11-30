@@ -18,7 +18,8 @@
 
 ## Decisions
 
-- **One EC2 instance, `us-east-1`, `t3.small` (2 GiB), gp3 16 GB encrypted, Ubuntu 26.04 amd64.** `docker-compose.yml` defines no memory limits, so the full stack was measured on a local Ubuntu 26.04 VM with 1,962 MiB and no swap (2026-11-29, release `f8d4818`): 623 MiB used idle and, at the worst moment of the load test, 1,067 MiB used (895 available). 2 GiB is enough; 1 GiB (`t3.micro`) is not. The published images are amd64 only, which rules out Graviton.
+- **One EC2 instance, `us-east-2`, `t3.small` (2 GiB), gp3 16 GB encrypted, Ubuntu 26.04 amd64.** `docker-compose.yml` defines no memory limits, so the full stack was measured on a local Ubuntu 26.04 VM with 1,962 MiB and no swap (2026-11-29, release `f8d4818`): 623 MiB used idle and, at the worst moment of the load test, 1,067 MiB used (895 available). 2 GiB is enough; 1 GiB (`t3.micro`) is not. The published images are amd64 only, which rules out Graviton.
+- **`us-east-2` instead of `us-east-1`:** a service control policy of the AWS organization explicitly denies EC2 in `us-east-1`, `us-west-1`, `us-west-2`, `eu-west-1`, `eu-central-1` and `sa-east-1` (checked with `describe-vpcs`, which works in `us-east-2`). An SCP cannot be overridden from IAM.
 - **Minimal VPC owned by Terraform:** one public subnet, an internet gateway and a route table. No NAT gateway, load balancer, RDS, Elastic IP or IPv6. Nothing depends on a default VPC.
 - **Security group:** 80 and 443 from anywhere (80 is required by ACME HTTP-01), 22 only from `admin_cidr`. Egress limited to TCP 80/443. `admin_cidr` has no default, must be a `/32` and rejects `0.0.0.0/0`. The operator's IP is dynamic: it is passed on every run, and a later `apply` updates the rule in place without touching the instance.
 - **No IAM role on the instance, IMDSv2 required with hop limit 1** (containers cannot reach the metadata service).
@@ -87,6 +88,6 @@ The policy is [`infra/terraform/iam-policy.json`](../../../../infra/terraform/ia
 - `StartInstances`, `StopInstances` and the other `Modify*` calls are left out on purpose: a change means recreating the instance. There is no `iam:*`, so no role can be attached.
 - It must be a customer managed policy: it exceeds the 2,048 characters of an inline user policy (the limit of a managed one is 6,144).
 
-### Cost (us-east-1, on demand, 2026-11-29)
+### Cost (us-east-2, on demand, 2026-11-30)
 
 `t3.small` 0.0208 + public IPv4 0.0050 + gp3 16 GB 0.0018 = about **USD 0.028/h**, plus outbound traffic, CPU credits in `unlimited` mode and OpenAI. Not verified: that Free Tier credits cover the IPv4 address.
