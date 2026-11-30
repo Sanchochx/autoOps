@@ -39,10 +39,11 @@
 
 > Work ONE AT A TIME, in order. Mark `[x]` when each one is done and pause at the final checkpoint before closing the US.
 
-- [ ] **AC-1: Terraform Definition**
+- [x] **AC-1: Terraform Definition**
   - `infra/terraform/` with `versions.tf` (pinned), `variables.tf`, `network.tf`, `compute.tf`, `outputs.tf`, `terraform.tfvars.example` and the committed `.terraform.lock.hcl`, implementing the decisions above. Variables are validated (`admin_cidr`, `image_tag` as a 40-character SHA, `auto_terminate_hours` between 1 and 12, default 4). The AMI comes from Canonical's public SSM parameter, and a newer AMI never replaces a running instance. `default_tags` sets `Project=autoops-demo`.
   - `.gitignore` adds `*.tfvars`, `*.tfvars.json`, `*.tfplan`, `.terraform/`, `override.tf` and `*_override.tf` (state files are already ignored).
   - **Verification:** `terraform fmt -check`, `terraform validate` and `terraform test` (mocked provider) pass without AWS credentials. The tests cover: SSH only from `admin_cidr`, a wide or invalid CIDR rejected, invalid SHA and hours rejected, shutdown behaviour `terminate`, root volume encrypted and deleted on termination, IMDSv2 with hop limit 1. `git check-ignore` confirms every pattern and that the lock file and the example are not ignored.
+  - **Evidence status:** Terraform 1.17.2, provider `hashicorp/aws` 6.74.0: `fmt -check` and `validate` clean; `terraform test` 17/17 with no credentials; 19 mutations of the code (open SSH, extra port, `stop` instead of `terminate`, unencrypted or kept volume, IMDSv1, hop limit 2, missing tag, weakened validations, instance replaced by a new AMI or zone...) each turn it red. `git check-ignore` as expected. Trivy 0.70.0 reports only `AWS-0104` (twice), to be suppressed in AC-5; until then `trivy-config` is red. **Not yet seen:** a real `plan` (needs the account). That the instance has no IAM role is not asserted by a test (the attribute is unknown in a mocked plan); the policy has no `iam:PassRole`. `image_tag` and `auto_terminate_hours` are validated but only used from AC-3 on. The availability zone is chosen among those that offer the instance type, which adds `ec2:DescribeInstanceTypeOfferings` to the policy.
 
 - [ ] **AC-2: Least-Privilege IAM User**
   - `infra/terraform/iam-policy.json` with the policy in the Technical Notes, and the procedure in the README: root only to create the account (MFA, no access keys) and the user; `aws configure --profile autoops-demo`; deactivate the key when finished.
@@ -81,7 +82,7 @@ Names checked against the AWS Service Reference on 2026-11-29; **not yet exercis
       "Effect": "Allow",
       "Action": [
         "ec2:DescribeAvailabilityZones", "ec2:DescribeImages", "ec2:DescribeInstanceAttribute",
-        "ec2:DescribeInstanceCreditSpecifications", "ec2:DescribeInstanceTypes", "ec2:DescribeInstances",
+        "ec2:DescribeInstanceCreditSpecifications", "ec2:DescribeInstanceTypeOfferings", "ec2:DescribeInstanceTypes", "ec2:DescribeInstances",
         "ec2:DescribeInternetGateways", "ec2:DescribeKeyPairs", "ec2:DescribeNetworkAcls",
         "ec2:DescribeNetworkInterfaces", "ec2:DescribeRouteTables", "ec2:DescribeSecurityGroupRules",
         "ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeTags", "ec2:DescribeVolumes",
