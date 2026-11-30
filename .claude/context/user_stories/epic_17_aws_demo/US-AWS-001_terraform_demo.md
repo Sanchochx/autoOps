@@ -63,9 +63,10 @@
   - **Found, out of scope:** with 50 tickets at once the gateway answered some requests with 500 (`QueuePool limit of size 5 overflow 10`). With 10 in flight there were 10 connections `idle in transaction`: each ticket holds one while the agents work, so about 15 simultaneous tickets exhaust the pool. It is a limit of the application, not of the host.
   - **Not yet seen:** the script with real values, a Let's Encrypt certificate and real OpenAI answers (AC-6).
 
-- [ ] **AC-5: CI**
+- [x] **AC-5: CI**
   - Job `terraform` (GitHub-hosted, no credentials, pinned actions): `fmt -check -recursive`, `init -backend=false`, `validate`, `test`; added to `needs:` of `ci`. The test of AC-4 runs in `deploy-guards`. `AWS-0104` in `.trivyignore` with reason, accepted by, date and review date.
   - **Verification:** green `ci`; each of these turns it red: bad formatting, an invalid reference, a security rule that breaks a test. `trivy-config` reports nothing else HIGH or CRITICAL, and is red without the suppression.
+  - **Evidence status (2026-11-29):** PR #25, commit `8e8ffab`, [CI run 46338613627](https://github.com/Sanchochx/autoOps/actions/runs/46338613627): every job green, `ci` included (`publish` is skipped on pull requests). The steps of the `terraform` job, run locally on a copy of the tree, fail with bad formatting, an invalid reference, a stale lock file and SSH open to the world (not pushed to GitHub as red runs). Trivy 0.70.0 is clean with the suppression and reports two `AWS-0104` without it. `hashicorp/setup-terraform` v4.0.1 is a lightweight tag: `git ls-remote` and the GitHub API give `dfe3c3f87815947d99a8997f908cb6525fc44e9e`.
 
 - [ ] **AC-6: Real Demo, Destruction and Documentation**
   - `infra/terraform/README.md`: prerequisites, account and budget alert, `plan`/`apply`, DuckDNS **before** starting Traefik, `.env`, `pull`, `migrate`, `up --no-build --wait`, `create_user.sh`, staging to production certificates (emptying the `acme` volume), dynamic IP, troubleshooting, destruction and checklist of leftovers. `infra/README.md`, `README.md` (roadmap) and `CLAUDE.md` updated.
