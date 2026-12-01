@@ -32,7 +32,8 @@
 ### Infrastructure & DevOps
 - **Containers:** Docker & Docker Compose
 - **Reverse proxy:** Traefik / Nginx with SSL termination (Let's Encrypt)
-- **Deployment OS:** Ubuntu Server (AWS EC2 / local VirtualBox VM)
+- **Deployment OS:** Ubuntu Server (local VirtualBox VM; AWS EC2 for the ephemeral demo)
+- **Cloud demo:** Terraform in `infra/terraform` (one `t3.small` in `us-east-2` that terminates itself; run on 2026-11-30 and destroyed, see `infra/terraform/README.md`). CI only checks it: nothing is planned or applied from GitHub Actions
 - **CI/CD:** GitHub Actions (CI: `.github/workflows/ci.yml`, see `infra/ci/README.md`; images published to GHCR from `main`, tagged with the commit SHA; a containerized self-hosted runner on the host, see `infra/runner/README.md`; pull-based deployment: the runner leaves a request, the host validates, pulls and applies it with rollback, see `infra/deploy/README.md`; continuous delivery: `.github/workflows/deploy.yml` deploys every green push to `main` and `scripts/ops/smoke_test.sh` checks it over HTTPS before the deploy counts as succeeded)
 
 ---
@@ -81,6 +82,13 @@ sudo ./scripts/provision/verify.sh --env-file provision.env      # verify all co
 # Guards run by CI (GitHub-hosted): scripts/ci/check_runner_compose.sh, scripts/ci/check_runner_workflows.sh
 ```
 
+### AWS demo (Phase 6, Terraform)
+```bash
+# Checks without an AWS account (mocked provider); plan/apply/destroy only by following infra/terraform/README.md
+cd infra/terraform && terraform init -backend=false
+terraform fmt -check -recursive && terraform validate && terraform test
+```
+
 ### Docker Orchestration (Phase 2+)
 ```bash
 # Start all services in the background
@@ -115,7 +123,8 @@ autoops/
 │   ├── provision/            # bootstrap.sh, verify.sh, NN_*.sh steps and checks/ (idempotent host setup)
 │   ├── ops/                  # Backup/restore PostgreSQL, env validation, host-side deploy and smoke test
 │   └── ci/                   # Guards run by CI (runner Compose lock-down, workflows allowed to use the runner)
-├── infra/                    # Host config templates and docs (ssh, fail2ban, firewall, docker, systemd, backup, ci, runner) and the Traefik reverse proxy (Dockerfile, static + dynamic config)
+├── infra/                    # Host config templates and docs (ssh, fail2ban, firewall, docker, systemd, backup, ci, runner), the Traefik reverse proxy (Dockerfile, static + dynamic config) and the Terraform of the AWS demo
+├── docs/                     # Architecture, security, CI/CD, development, limitations and the README images
 ├── .claude/
 │   ├── CLAUDE.md             # This file (architecture and standards guide)
 │   └── context/              # SDD documentation and tracking

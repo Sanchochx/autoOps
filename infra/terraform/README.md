@@ -212,6 +212,18 @@ read -r -p "SSH address: " SSH_IP            # on your machine, so it stays out 
 tf_plan "$SSH_IP"                            # empty: the helper looks the address up
 ```
 
+**If the first connection already times out** for this reason, open port 22 for as long as it takes to read the address. In the run of 2026-11-30 it was
+done with key authentication only:
+
+1. In the console, EC2 → Security Groups → `autoops-demo` → Edit inbound rules: change the source of the **existing** port 22 rule to `0.0.0.0/0`.
+   Terraform cannot do it: `admin_cidr` rejects anything but a `/32`, on purpose.
+2. Connect, run `echo $SSH_CONNECTION` and keep the first field.
+3. **Close it at once:** `tf_plan "$SSH_IP"`, check that it restores the SSH rule to your `/32`, and `terraform apply demo.tfplan`.
+4. Check in the console that **no** inbound rule for port 22 has the source `0.0.0.0/0`. Terraform does not remove a rule it did not create: if there is
+   one, delete it by hand.
+
+> **Warning.** While it is open, anyone on the Internet can reach SSH; only the key protects it. Do not leave it open, and do nothing else meanwhile.
+
 ## 5. One-hour rehearsal
 
 The only purpose is to prove, with your account, that the instance terminates itself. **Do not create `.env` or start the stack**

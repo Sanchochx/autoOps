@@ -25,7 +25,7 @@ The guide ([`infra/terraform/README.md`](../../../../infra/terraform/README.md))
 - **Phase 10:** `terraform destroy` (14 resources), empty `terraform state list`, every line of the leftovers check `ok`.
 - **Real cost of the demo:** pending confirmation in Billing → Cost Explorer.
 - **Organization:** its service control policies deny `iam:CreateLoginProfile` (so there is no `autoops-demo-viewer`; the console is used with the operator's normal session) and EC2 in every region except `us-east-2`. EC2 Global View is not applicable: it requires the paid plan.
-- **Found:** the SSH source address AWS sees can differ from `checkip.amazonaws.com`; new route tables, security groups and routes can end in `UnknownError` (an empty 400) in the wait after their creation and stay tainted. Both are in the guide.
+- **Found:** the SSH source address AWS sees can differ from `checkip.amazonaws.com`; new route tables, security groups and routes can end in `UnknownError` (an empty 400) in the wait after their creation and stay tainted. Both are in the guide. To read the address, port 22 was opened temporarily to `0.0.0.0/0` (key authentication only) and then applied again with that address as a `/32`.
 - **Not observed:** 10 concurrent tickets, the cut-offs of the LLM provider, the automatic shutdown after 4 hours in the real demo (observed in the 1-hour rehearsal), recovery after a restart.
 
 ---
@@ -88,7 +88,7 @@ The guide ([`infra/terraform/README.md`](../../../../infra/terraform/README.md))
 - [ ] **AC-6: Real Demo, Destruction and Documentation**
   - `infra/terraform/README.md`: prerequisites, account and budget alert, `plan`/`apply`, DuckDNS **before** starting Traefik, `.env`, `pull`, `migrate`, `up --no-build --wait`, `create_user.sh`, staging to production certificates (emptying the `acme` volume), dynamic IP, troubleshooting, destruction and checklist of leftovers. `infra/README.md`, `README.md` (roadmap) and `CLAUDE.md` updated.
   - **Verification:** evidence from one real run: `plan` before `apply`, HTTPS with a trusted certificate, login, a ticket analysed by the AI, memory in use (`docker stats`, `free -m`), `terraform destroy`, and no instances, volumes, snapshots, addresses or VPC tagged `Project=autoops-demo`. Real cost recorded when AWS reports it. Whatever was not observed is stated as such.
-  - **Evidence status (2026-11-30):** guide written in `infra/terraform/README.md` and run end to end (see [the run](#run-of-2026-11-30)); screenshots in `docs/img/`. Checked before the run, on a copy: 14 resources in a mocked plan; the leftovers check tells empty, left and denied apart, and the real CLI accepts its parameters offline. `README.md` updated in PR #28. **Pending, so this criterion stays open:** the real cost, and `infra/README.md` and `CLAUDE.md`. **Not recorded in the repository:** memory in use on the instance.
+  - **Evidence status (2026-11-30):** guide written in `infra/terraform/README.md` and run end to end (see [the run](#run-of-2026-11-30)); screenshots in `docs/img/`. Checked before the run, on a copy: 14 resources in a mocked plan; the leftovers check tells empty, left and denied apart, and the real CLI accepts its parameters offline. `README.md` updated in PR #28, `infra/README.md` and `CLAUDE.md` in PR #29. **Pending, so this criterion stays open:** the real cost. **Not recorded in the repository:** memory in use on the instance.
 
 ---
 
