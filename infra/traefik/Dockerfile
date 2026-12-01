@@ -6,6 +6,11 @@
 ARG TRAEFIK_VERSION=v3.7.17
 FROM traefik:${TRAEFIK_VERSION}
 
+# Patch packages until the traefik base (alpine 3.24) ships the fixes:
+#   libcrypto3, libssl3 CVE-2026-124709  fixed in 3.5.9-r2
+# Remove a package from this line once the `images` Trivy scan stays green without it.
+RUN apk upgrade --no-cache libcrypto3 libssl3
+
 COPY traefik.yml /etc/traefik/traefik.yml
 COPY dynamic/ /etc/traefik/dynamic/
 COPY entrypoint.sh /etc/traefik/entrypoint.sh
