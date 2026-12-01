@@ -8,7 +8,7 @@
   The workflow (TASK_EXECUTION.md) updates this file when closing each US.
 -->
 
-**Last updated:** 2026-11-29
+**Last updated:** 2026-11-30
 **Version:** 3.0
 
 ---
@@ -545,6 +545,7 @@
 - **Dependencies:** US-PROXY-002, US-CICD-002, US-SYS-002
 - **Acceptance Criteria:** 6
 - **Scope:** one `t3.small` in a minimal VPC, images from GHCR, Let's Encrypt with DuckDNS, `.env` created on the instance, automatic termination, Terraform checks in CI.
+- **Status (2026-11-30):** run end to end on AWS and destroyed; 3 of 6 acceptance criteria done (AC-1, AC-4, AC-5). AC-2, AC-3 and AC-6 are open: real cost and evidence not recorded in the repository. The progress bars count closed stories, so they do not change.
 
 ---
 

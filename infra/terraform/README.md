@@ -3,15 +3,15 @@
 One EC2 instance in a minimal VPC to show AutoOps over HTTPS for a few hours and destroy it. Decisions, cost and
 acceptance criteria: [US-AWS-001](../../.claude/context/user_stories/epic_17_aws_demo/US-AWS-001_terraform_demo.md).
 
-> **This guide has not been run on AWS yet.** Expected results come from the code, the local VM tests and the AWS
-> documentation. **No `terraform apply` until it has been reviewed.** Each **Gate** must pass before the next phase; if one
-> does not, stop and go to [phase 10](#10-destroy-and-check-that-nothing-is-left).
+> **Run end to end on 2026-11-30**, in `us-east-2`, on the operator's account: result and what was not observed in
+> [Run of 2026-11-30](#run-of-2026-11-30). Each **Gate** must pass before the next phase; if one does not, stop and go to
+> [phase 10](#10-destroy-and-check-that-nothing-is-left). No `terraform apply` of a plan you have not read.
 
 | Phase | What | Bills |
 |---|---|---|
 | [0](#0-before-you-start) | Tools and the commit to deploy | no |
 | [1](#1-aws-account-root-console) | Account, MFA, budget alert | no |
-| [2](#2-iam-policies-and-users-root-console) | IAM policies and the two users | no |
+| [2](#2-iam-policy-and-user-root-console) | IAM policy and user | no |
 | [3](#3-credentials-and-limits) | `aws configure`, limits checked with `--dry-run` | no |
 | [4](#4-real-plan) | Real `terraform plan` | no |
 | [5](#5-one-hour-rehearsal) | First `apply` with `auto_terminate_hours = 1`, watched until `terminated` | about USD 0.03 |
@@ -27,6 +27,25 @@ unattended until phase 5 has passed.
 **What never goes into the repository, a commit, an issue or a PR:** access keys, the OpenAI key, passwords, `.env`, your
 e-mail, the host name of the demo, your IP, the AWS account ID, the Terraform state, plans and `terraform.tfvars` (git ignores
 those three). Commands that need the host name ask for it, so it stays out of the shell history.
+
+## Run of 2026-11-30
+
+| Step | Result |
+|---|---|
+| 1-hour rehearsal | The instance terminated itself (`Client.InstanceInitiatedShutdown`). Cost: about USD 0.03 |
+| Demo, 4-hour deadline | Gates 6, 7 and 8 passed |
+| Phase 10 | `terraform destroy` (14 resources), empty `terraform state list`, every line of the leftovers check `ok` |
+| Real cost of the demo | **Pending confirmation** in Billing → Cost Explorer |
+
+The account belongs to an AWS Organization whose service control policies (SCP) changed two things in this guide:
+
+- They deny `iam:CreateLoginProfile`, so there is no separate console user ([2.2](#22-looking-at-the-console)).
+- They deny EC2 in every region except `us-east-2` ([phase 3](#3-credentials-and-limits)).
+
+**Not observed in this run:** 10 concurrent tickets, the cut-offs of the LLM provider, the automatic shutdown after 4 hours in the real demo (it was
+observed in the 1-hour rehearsal), and recovery after a restart.
+
+Found during the run: [the source address of SSH](#the-ssh-address-aws-sees) and [`UnknownError` on new resources](#unknownerror-on-a-resource-just-created).
 
 ## 0. Before you start
 
@@ -63,24 +82,22 @@ done
    - Under the advanced options **exclude credits and refunds**; otherwise the credits hide the spending and nothing is sent.
    - Two alerts on **actual** cost, at 20 % and at 80 %, to your e-mail. Confirm the address if AWS asks you to. Forecast alerts are
      no use here: they need about five weeks of history.
-5. Account name → Account → IAM user and role access to Billing information: **activate IAM access**, so the read-only user of phase 2 can
-   see the costs. Only root can do it, and by itself it grants nothing.
-6. Check the starting point: Billing → Credits shows the balance and its expiry date. Write both down, outside the repository.
+5. Check the starting point: Billing → Credits shows the balance and its expiry date. Write both down, outside the repository.
 
 A budget **warns, it does not stop anything**, and its data is updated up to three times a day, 8 to 12 hours apart. The brake is
 the automatic termination, and phase 5 proves it.
 
-Three identities, each with one job:
+Three ways in, each with one job:
 
 | Identity | Job | Access |
 |---|---|---|
-| root | Phases 1 and 2, correcting a policy, removing the users at the end, and **emergencies** (the state is lost, the CLI does not work and something is billing) | Console with MFA, no keys |
+| root | Phases 1 and 2, correcting a policy, removing the user at the end, and **emergencies** (the state is lost, the CLI does not work and something is billing) | Console with MFA, no keys |
 | `autoops-demo` | Terraform and the CLI | One access key, no console |
-| `autoops-demo-viewer` | Looking at the console and the costs in phases 5 to 10 | Console with MFA, read-only, no keys |
+| The operator's normal session | Looking at the console and the costs in phases 5 to 10 ([why](#22-looking-at-the-console)) | Console |
 
-**Gate 1:** root has MFA and no keys, the budget with its two alerts is listed, and IAM access to billing is active.
+**Gate 1:** root has MFA and no keys, and the budget with its two alerts is listed.
 
-## 2. IAM policies and users (root, console)
+## 2. IAM policy and user (root, console)
 
 ### 2.1 User for Terraform
 
@@ -88,57 +105,26 @@ Three identities, each with one job:
    customer managed policy; it is too long for an inline one. What it allows: [reference](#what-the-policy-allows).
 2. IAM → Users → Create user `autoops-demo`, **without** console access. Attach only `autoops-demo-terraform`.
 
-### 2.2 Read-only user for the console
+### 2.2 Looking at the console
 
-1. IAM → Policies → Create policy → JSON, name `autoops-demo-viewer`:
+A separate read-only user (`autoops-demo-viewer`) was planned and is **not applicable**: an SCP of the organization denies
+`iam:CreateLoginProfile`, so it cannot have a console password. Use the operator's normal console session, only to look:
 
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [
-       {
-         "Sid": "LookAtEc2InEveryRegion",
-         "Effect": "Allow",
-         "Action": ["ec2:Describe*", "ec2:GetConsoleOutput"],
-         "Resource": "*"
-       },
-       {
-         "Sid": "NothingWithoutMfa",
-         "Effect": "Deny",
-         "Action": "*",
-         "Resource": "*",
-         "Condition": { "BoolIfExists": { "aws:MultiFactorAuthPresent": "false" } }
-       }
-     ]
-   }
-   ```
-
-   No `ec2:Describe*` action writes (AWS Service Reference, 2026-11-30). It covers every region so that Global View can show that nothing
-   is left anywhere; `GetConsoleOutput` is the system log, where the SSH fingerprints are.
-2. IAM → Users → Create user `autoops-demo-viewer`, **with** console access and a long password of its own, kept in a password manager.
-   Attach `autoops-demo-viewer` and the AWS managed policy `AWSBillingReadOnlyAccess` (bills, credits, budgets and Cost Explorer;
-   no write actions in its version of 2026-11-20). No access keys.
-3. Same user → Security credentials → **Assign MFA device** → Authenticator app. Until it has one, the policy denies it everything.
-4. In a private window, sign in as `autoops-demo-viewer` with the account ID (do not write that URL in the repository). Check:
-   - it asks for the MFA code;
-   - EC2 → Instances opens in `us-east-2` (some panels may say that they are not authorized: that is expected);
-   - EC2 → Key pairs → Create key pair is **denied** (a key pair is free; if it is created, delete it and fix the policy);
-   - IAM → Users is denied, and Billing → Credits opens.
+- **EC2 → Instances** and **VPC**, region **Ohio (us-east-2)**. It replaces EC2 Global View, which requires the paid plan.
+- Billing, for the costs.
 
 ### 2.3 Access key
 
 Back as root: user `autoops-demo` → Security credentials → Create access key → Command Line Interface. The secret is shown **once**: leave the
 page open, do not download the `.csv`, and go straight to phase 3. Then sign out of root: unless a policy has to be corrected, it is not needed again until 10.3.
 
-**Gate 2:** `autoops-demo` has exactly one policy, one access key and no console password; `autoops-demo-viewer` has two policies, MFA and no
-keys, and the checks of 2.2 gave the expected answers.
+**Gate 2:** `autoops-demo` has exactly one policy, one access key and no console password.
 
 ## 3. Credentials and limits
 
 `aws configure` asks for the key, so it does not reach the shell history. It is stored in `~/.aws`, never in the repository.
 
-The region is `us-east-2` because a service control policy (SCP) of the AWS organization denies EC2 everywhere else that was tried
-(`us-east-1`, `us-west-1`, `us-west-2`, `eu-west-1`, `eu-central-1` and `sa-east-1`; checked with `describe-vpcs`). IAM cannot override it.
+The region is `us-east-2` because a service control policy (SCP) of the AWS organization denies EC2 in every other one. IAM cannot override it.
 
 ```bash
 aws configure --profile autoops-demo         # region us-east-2, output json
@@ -172,11 +158,13 @@ launch t3.small 30 autoops-demo required     # UnauthorizedOperation (volume siz
 launch t3.small 16 other        required     # UnauthorizedOperation (tag)
 launch t3.small 16 autoops-demo optional     # UnauthorizedOperation (IMDSv1)
 
-AWS_REGION=us-west-2 launch t3.small 16 autoops-demo required   # UnauthorizedOperation (region); an AMI error proves nothing
-aws ec2 describe-vpcs --region us-west-2     # UnauthorizedOperation (region)
+aws ec2 describe-vpcs --query 'Vpcs[].VpcId' --output text   # answers: EC2 is allowed in us-east-2
 aws iam list-users                           # AccessDenied
 aws s3 ls                                    # AccessDenied
 ```
+
+Everything above runs in `us-east-2`. The region limit of the policy is not tested from here: the SCP denies EC2 in the other regions, so an
+`UnauthorizedOperation` there would not tell which of the two denied it.
 
 **Gate 3:** every line gives the answer in its comment. One that is allowed and should not be means the policy is wrong: delete the
 access key and stop.
@@ -184,7 +172,7 @@ access key and stop.
 ## 4. Real plan
 
 `terraform.tfvars` (ignored by git) keeps the commit and the hours **the same in every run**: changing either of them replaces
-the instance. `admin_cidr` is not in it, because your IP changes; the helper looks it up each time. Do not copy
+the instance. `admin_cidr` is not in it, because your IP changes; the helper looks it up unless you pass it. Do not copy
 `terraform.tfvars.example` over it.
 
 ```bash
@@ -212,6 +200,29 @@ tf_plan
 
 If an action is denied, add **only** that action with its reason, in the policy and in the story. A `plan` creates nothing.
 Nothing has been billed so far, so this is the natural place to stop and review.
+
+### The SSH address AWS sees
+
+The source address of your SSH connection can differ from the one `checkip.amazonaws.com` returns. Once connected, read it **on the instance**
+(the first field; do not publish it) and pass it explicitly in every later plan, or the plan would put the other address back and lock SSH:
+
+```bash
+echo $SSH_CONNECTION                         # on the instance
+read -r -p "SSH address: " SSH_IP            # on your machine, so it stays out of the shell history
+tf_plan "$SSH_IP"                            # empty: the helper looks the address up
+```
+
+**If the first connection already times out** for this reason, port 22 has to be open for as long as it takes to read the address. In the run of
+2026-11-30 it was opened by hand, outside Terraform, to any address, key-only, during the rehearsal; how is not recorded. Terraform cannot do it:
+`admin_cidr` rejects anything but a `/32`, on purpose.
+
+1. Open it by hand: for example, edit the SSH rule in the console (EC2 → Security Groups → `autoops-demo` → Edit inbound rules).
+2. Connect, run `echo $SSH_CONNECTION` and keep the first field.
+3. **Close it at once:** undo by hand what you opened, then `tf_plan "$SSH_IP"`, read it, and `terraform apply demo.tfplan`.
+4. **Always check the security group afterwards:** `apply` does not remove rules added by hand. The only inbound rule for port 22 must be the one
+   with your `/32`; delete any other by hand.
+
+> **Warning.** While it is open, anyone on the Internet can reach SSH; only the key protects it. Do not leave it open, and do nothing else meanwhile.
 
 ## 5. One-hour rehearsal
 
@@ -242,7 +253,9 @@ while :; do
 done
 ```
 
-In the browser, as `autoops-demo-viewer`: EC2 → Instances, region **Ohio (us-east-2)**, filter `Project = autoops-demo`.
+If the `apply` ends in `UnknownError`: [recipe](#unknownerror-on-a-resource-just-created).
+
+In the browser: EC2 → Instances, region **Ohio (us-east-2)**, filter `Project = autoops-demo`.
 
 ### 5.2 Look inside
 
@@ -272,7 +285,7 @@ On your machine. `203.0.113.10` is a documentation address, so this locks SSH un
 tf_plan 203.0.113.10                                           # 0 to add, 1 to change, 0 to destroy
 terraform apply demo.tfplan
 ssh -o ConnectTimeout=8 "ubuntu@${IP}" true                    # must time out
-tf_plan                                                        # back to your IP: 1 to change, the instance is not touched
+tf_plan "$SSH_IP"                                              # back to your IP: 1 to change, the instance is not touched
 terraform apply demo.tfplan
 ssh -o ConnectTimeout=8 "ubuntu@${IP}" true && echo "SSH is back"
 ```
@@ -321,6 +334,9 @@ INSTANCE="$(terraform output -raw instance_id)"
 IP="$(terraform output -raw public_ip)"
 ssh "ubuntu@${IP}" 'cloud-init status --wait --long; systemctl status autoops-terminate.timer --no-pager'
 ```
+
+If the `apply` ends in `UnknownError`: [recipe](#unknownerror-on-a-resource-just-created). `cpu_credits = "unlimited"` can add a small cost on top of the
+hourly price: CPU credits beyond the ones the instance earns are billed.
 
 If SSH warns that the host key of that IP changed, AWS has reused an address: `ssh-keygen -R "$IP"` and check the fingerprint as in 5.2.
 
@@ -455,7 +471,7 @@ and any host name, public IP, e-mail, account ID, ARN, access key ID, user name 
 | 6 | Instance running in the console; timer with its deadline |
 | 7, 8 | Issuer of the certificate; padlock in the browser; smoke test |
 | 8 | Login, ticket analysed, agents' console, `docker compose ps`, `docker stats` and `free -m` |
-| 10 | `Destroy complete!`; leftovers check; EC2 Global View; DuckDNS without an address |
+| 10 | `Destroy complete!`; leftovers check; EC2 → Instances and VPC in `us-east-2`; DuckDNS without an address |
 | Days later | Real cost in Billing → Cost Explorer (it can take more than 24 h) |
 
 ## 10. Destroy and check that nothing is left
@@ -468,8 +484,8 @@ Do it as soon as you finish. The automatic termination is the safety net, not th
 terraform destroy -var "admin_cidr=203.0.113.10/32"
 ```
 
-Expected: `Destroy complete! Resources: 14 destroyed.` (one fewer if the instance had already terminated itself). If it fails, run it again; **do not
-delete `terraform.tfstate`** until 10.2 is clean. If the state is lost, this is one of the emergencies for root: terminate the instance tagged `Project=autoops-demo`, wait until it is
+Expected: `Destroy complete! Resources: 14 destroyed.` (one fewer if the instance had already terminated itself). If it fails, `UnknownError` included,
+repeat the same command until it finishes; **do not delete `terraform.tfstate`** until 10.2 is clean. If the state is lost, this is one of the emergencies for root: terminate the instance tagged `Project=autoops-demo`, wait until it is
 `terminated`, delete the VPC with that tag (the console deletes its subnet, gateway, route table and security group) and the key pair.
 
 ### 10.2 Nothing is left
@@ -500,29 +516,29 @@ left "key pairs"          describe-key-pairs --query 'KeyPairs[].[KeyName]'
 terraform state list      # nothing
 ```
 
-As `autoops-demo-viewer`, because the Terraform user only sees `us-east-2`: **EC2 Global View** → no instances or volumes in **any** region (the
-default VPCs, their subnets and security groups are normal and free; services other than EC2 may say that they are not authorized).
+In the console, **EC2 → Instances** and **VPC**, region `us-east-2`: no instance running and no VPC of the demo. EC2 Global View is not applicable (it
+requires the paid plan), and `us-east-2` is the only region where the organization allows EC2.
 The next day: Billing → Bills, with no new usage after the `destroy`.
 
 ### 10.3 Close the rest
 
 1. **DuckDNS:** clear the address or delete the subdomain. AWS gives that IP to somebody else, who would receive your visitors.
 2. **OpenAI:** revoke the key and check that its usage stopped.
-3. **IAM (root):** deactivate and delete the access key, then delete the user `autoops-demo` and its policy. Keep `autoops-demo-viewer` until
-   the real cost is recorded; then delete it with its policy and its MFA device.
+3. **IAM (root):** deactivate and delete the access key, then delete the user `autoops-demo` and its policy.
 4. **Your machine:** remove the profile from `~/.aws/credentials` and `~/.aws/config`; `ssh-keygen -R <ip>`; once 10.2 is clean,
    `rm -f demo.tfplan terraform.tfvars terraform.tfstate terraform.tfstate.backup`.
 5. **Account:** keep it on the free plan with MFA and the budget, or close it from Account settings.
 
-**Gate 10:** every line of 10.2 is `ok`, Global View is empty and the steps of 10.3 are done. Days later, record the real cost in the story.
+**Gate 10:** every line of 10.2 is `ok`, the console shows nothing left and the steps of 10.3 are done. Days later, record the real cost in the story.
 
 ## Troubleshooting
 
 | Symptom | Cause and what to do |
 |---|---|
-| SSH times out after having worked | Your IP changed: `tf_plan` (1 to change, 0 to destroy) and `terraform apply demo.tfplan` |
+| SSH times out after having worked | Your IP changed, or the last plan used [another one than AWS sees](#the-ssh-address-aws-sees): `tf_plan` with the right address (1 to change, 0 to destroy) and `terraform apply demo.tfplan` |
 | A plan wants to replace the instance | `image_tag` or `auto_terminate_hours` changed. Do not apply: restore `terraform.tfvars` |
-| `UnauthorizedOperation` in Terraform | Wrong `AWS_PROFILE`, or a permission is missing: add only that action, with its reason |
+| `UnknownError` in `apply` or `destroy` | [Recipe](#unknownerror-on-a-resource-just-created) |
+| `UnauthorizedOperation` in Terraform | Wrong `AWS_PROFILE`, a region other than `us-east-2` (denied by the SCP), or a permission is missing: add only that action, with its reason |
 | `VcpuLimitExceeded` or `PendingVerification` on launch | Limits of a new account: wait for the verification, or ask for the quota "Running On-Demand Standard" (2 vCPU are needed) |
 | The instance terminates within minutes | Read `StateReason.Code`. `Client.InstanceInitiatedShutdown`: the timer could not be armed (Get system log). `Client.InternalError`, or a volume or KMS code: AWS could not start it; destroy and repeat |
 | `cloud-init status` says `error` | `/var/log/cloud-init-output.log`. The deadline stays armed: destroy and apply again |
@@ -531,6 +547,21 @@ The next day: Billing → Bills, with no new usage after the `destroy`.
 | `init_demo_env.sh` says that `.env` exists | It never overwrites. Before the first start: `sudo rm /opt/autoops/.env`. After it, the database keeps the old password, so edit it instead |
 | The analysis of a ticket fails | Balance or key of OpenAI: `sudo docker compose logs api-gateway` |
 | `terraform destroy` fails on the VPC | Something is still inside, usually an instance `shutting-down`: wait and repeat |
+
+### `UnknownError` on a resource just created
+
+The wait that follows the creation of a route table, a security group or a route can end in `UnknownError` (an empty 400) although the resource
+exists. Terraform then marks it as tainted and the next plan would replace it.
+
+In `apply`:
+
+1. `terraform untaint <resource>`, with the address the error names (for example `aws_security_group.demo`).
+2. `tf_plan "$SSH_IP"`, with [the address AWS sees](#the-ssh-address-aws-sees). **Never let a running instance be replaced:** if the plan says that it
+   must be, do not apply it.
+3. `terraform apply demo.tfplan`.
+4. Check that the outbound rules of the security group are only TCP 80 and 443 (console: EC2 → Security Groups → `autoops-demo`).
+
+In `destroy`: repeat the same command until it finishes.
 
 # Reference
 
