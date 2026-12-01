@@ -218,8 +218,6 @@ Nothing below exists yet.
 
 ## License
 
-The repository has no license file, so no license is granted: default copyright applies.
-
 ```text
 +============================================================================+
    _____                  __               ____           
