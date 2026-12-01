@@ -212,15 +212,15 @@ read -r -p "SSH address: " SSH_IP            # on your machine, so it stays out 
 tf_plan "$SSH_IP"                            # empty: the helper looks the address up
 ```
 
-**If the first connection already times out** for this reason, open port 22 for as long as it takes to read the address. In the run of 2026-11-30 it was
-done with key authentication only:
+**If the first connection already times out** for this reason, port 22 has to be open for as long as it takes to read the address. In the run of
+2026-11-30 it was opened by hand, outside Terraform, to any address, key-only, during the rehearsal; how is not recorded. Terraform cannot do it:
+`admin_cidr` rejects anything but a `/32`, on purpose.
 
-1. In the console, EC2 → Security Groups → `autoops-demo` → Edit inbound rules: change the source of the **existing** port 22 rule to `0.0.0.0/0`.
-   Terraform cannot do it: `admin_cidr` rejects anything but a `/32`, on purpose.
+1. Open it by hand: for example, edit the SSH rule in the console (EC2 → Security Groups → `autoops-demo` → Edit inbound rules).
 2. Connect, run `echo $SSH_CONNECTION` and keep the first field.
-3. **Close it at once:** `tf_plan "$SSH_IP"`, check that it restores the SSH rule to your `/32`, and `terraform apply demo.tfplan`.
-4. Check in the console that **no** inbound rule for port 22 has the source `0.0.0.0/0`. Terraform does not remove a rule it did not create: if there is
-   one, delete it by hand.
+3. **Close it at once:** undo by hand what you opened, then `tf_plan "$SSH_IP"`, read it, and `terraform apply demo.tfplan`.
+4. **Always check the security group afterwards:** `apply` does not remove rules added by hand. The only inbound rule for port 22 must be the one
+   with your `/32`; delete any other by hand.
 
 > **Warning.** While it is open, anyone on the Internet can reach SSH; only the key protects it. Do not leave it open, and do nothing else meanwhile.
 

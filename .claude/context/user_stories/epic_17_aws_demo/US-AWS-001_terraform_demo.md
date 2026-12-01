@@ -25,7 +25,7 @@ The guide ([`infra/terraform/README.md`](../../../../infra/terraform/README.md))
 - **Phase 10:** `terraform destroy` (14 resources), empty `terraform state list`, every line of the leftovers check `ok`.
 - **Real cost of the demo:** pending confirmation in Billing → Cost Explorer.
 - **Organization:** its service control policies deny `iam:CreateLoginProfile` (so there is no `autoops-demo-viewer`; the console is used with the operator's normal session) and EC2 in every region except `us-east-2`. EC2 Global View is not applicable: it requires the paid plan.
-- **Found:** the SSH source address AWS sees can differ from `checkip.amazonaws.com`; new route tables, security groups and routes can end in `UnknownError` (an empty 400) in the wait after their creation and stay tainted. Both are in the guide. To read the address, port 22 was opened temporarily to `0.0.0.0/0` (key authentication only) and then applied again with that address as a `/32`.
+- **Found:** the SSH source address AWS sees can differ from `checkip.amazonaws.com`; new route tables, security groups and routes can end in `UnknownError` (an empty 400) in the wait after their creation and stay tainted. Both are in the guide. To read the address, port 22 was opened by hand, outside Terraform, to any address, key-only, during the rehearsal (the method is not recorded), and the `/32` was then applied with the address read.
 - **Not observed:** 10 concurrent tickets, the cut-offs of the LLM provider, the automatic shutdown after 4 hours in the real demo (observed in the 1-hour rehearsal), recovery after a restart.
 
 ---

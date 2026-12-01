@@ -129,7 +129,7 @@ the [first boot](infra/terraform/first_boot.sh) arms a timer that powers the ins
 |---------|----------------|----------|
 | IMDSv2 required | `http_tokens = "required"`, hop limit 1 | [Code](infra/terraform/compute.tf), `terraform test` |
 | No IAM role on the instance | No instance profile | Screenshot below |
-| SSH from one address | Port 22 only from a validated `/32` | Screenshot below |
+| SSH from one address | Port 22 only from a validated `/32`; opened by hand, outside Terraform, to any address, key-only, during the rehearsal | Screenshot below (demo) |
 | Restricted egress | TCP 80 and 443 only | Screenshot below |
 | Encrypted disk | gp3, deleted on termination | [Code](infra/terraform/compute.tf), `terraform test` |
 | Minimal IAM user | One region, `t3.small`, tagged resources only for changes | [Policy](infra/terraform/iam-policy.json) |
